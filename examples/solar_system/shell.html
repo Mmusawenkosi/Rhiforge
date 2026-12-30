@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RhiForge Solar System</title>
+  <style>
+    html, body { margin: 0; overflow: hidden; background: #030409; color: #cfd8ea; font: 14px system-ui, sans-serif; }
+    canvas { display: block; width: 100vw; height: 100vh; touch-action: none; outline: none; }
+    .panel { position: fixed; left: 12px; pointer-events: none; background: #0b1020c0; padding: 8px 12px; border-radius: 8px; }
+    #status { top: 12px; font-size: 16px; }
+    #help { bottom: 12px; max-width: calc(100vw - 48px); }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+  <div class="panel" id="status">Loading…</div>
+  <div class="panel" id="help">Drag: rotate · Wheel: zoom · 0–8: follow Sun or planet · Space: pause · ↑↓: speed · R: reverse · O: orbits · T: today<br>Sizes and distances are not to scale.</div>
+  {{{ SCRIPT }}}
+</body>
+</html>

@@ -1,0 +1,17 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+# The public headers need no graphics SDK. A STATIC build also carries its backends' link requirements:
+if("@RHI_BACKEND_VULKAN@" AND NOT "@RHI_BUILD_SHARED@")
+    find_dependency(Vulkan)
+endif()
+
+if("@RHI_BACKEND_WEBGPU@" AND NOT TARGET webgpu AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/WgpuNative.cmake")
+    include("${CMAKE_CURRENT_LIST_DIR}/WgpuNative.cmake")
+    rhiforge_wgpu_native("${CMAKE_CURRENT_LIST_DIR}/wgpu" _rhiforge_wgpu_ok)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/RhiForgeTargets.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/RhiShaders.cmake")
+check_required_components(RhiForge)

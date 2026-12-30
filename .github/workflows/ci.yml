@@ -1,0 +1,86 @@
+# Roadmap 2.5: GCC, Clang and MSVC builds, sanitizers, lavapipe tests, D3D12 on WARP.
+name: ci
+on: [push, pull_request]
+env:
+  VULKAN_VERSION: 1.4.350.0
+  # WebGPU is off: its download needs a pinned SHA-256 (roadmap 1.11).
+  COMMON: -DRHI_BACKEND_WEBGPU=OFF -DRHI_BACKEND_OPENGL=OFF -DRHIFORGE_BUILD_SOLAR=OFF
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [{ cc: gcc, cxx: g++ }, { cc: clang, cxx: clang++ }]
+    name: linux (${{ matrix.compiler.cxx }})
+    runs-on: ubuntu-24.04
+    env: { CC: "${{ matrix.compiler.cc }}", CXX: "${{ matrix.compiler.cxx }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build mesa-vulkan-drivers
+      - uses: jakoch/install-vulkan-sdk-action@v1
+        with: { vulkan_version: "${{ env.VULKAN_VERSION }}", cache: true }
+      - run: echo "LD_LIBRARY_PATH=$VULKAN_SDK/lib" >> "$GITHUB_ENV"
+      - run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release $COMMON -DRHI_BACKEND_VULKAN=ON
+          -DRHIFORGE_BUILD_SLANG_COMPILER=ON -DRHIFORGE_BUILD_TESTBED=ON -DTESTBED_WITH_SDL=OFF
+      - run: cmake --build build
+      - name: Unit and golden tests (no GPU)
+        run: ctest --test-dir build --output-on-failure -E "^(VulkanBackend|VulkanPipelineCacheFile)\."
+      - name: Vulkan on lavapipe, with synchronization validation
+        shell: bash   # -o pipefail: a failing program fails the step through tee
+        run: |
+          export VK_DRIVER_FILES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)
+          export TITAN_VK_SYNC_VALIDATION=1 TITAN_EXPECT_DEVICE=llvmpipe
+          build/bin/VulkanBackendTests 2>&1 | tee lavapipe-tests.log
+          build/bin/testbed --test all --backend vulkan --out lavapipe-golden 2>&1 | tee lavapipe-golden.log
+          for log in lavapipe-tests.log lavapipe-golden.log; do
+            grep -q "synchronization validation enabled" $log || { echo "$log: no synchronization validation"; exit 1; }
+            grep -q "GPU: llvmpipe" $log || { echo "$log: lavapipe was not used"; exit 1; }
+          done
+          if build/bin/testbed --test clear_triangle --backend vulkan --corrupt-pixel --out damaged > damaged.log 2>&1; then
+            echo "a damaged pixel passed"; exit 1
+          fi
+          grep -E "FAIL clear_triangle: [0-9]+ pixels differ" damaged.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: "lavapipe-${{ matrix.compiler.cxx }}", path: "lavapipe-*" }
+
+  windows:
+    name: windows (MSVC) and D3D12 on WARP
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jakoch/install-vulkan-sdk-action@v1
+        with: { vulkan_version: "${{ env.VULKAN_VERSION }}", cache: true, install_runtime: true }
+      - shell: bash
+        run: cmake -S . -B build $COMMON -DRHI_BACKEND_VULKAN=ON -DRHI_BACKEND_D3D12=ON -DRHI_BACKEND_D3D11=ON -DRHIFORGE_BUILD_SLANG_COMPILER=ON
+      - run: cmake --build build --config Release --parallel
+      - name: Tests (no GPU)
+        run: ctest --test-dir build -C Release --output-on-failure -E "^(D3D12Smoke|VulkanBackend|VulkanPipelineCacheFile)\."
+      - name: D3D12 on WARP, with the debug layer
+        env:
+          TITAN_D3D12_WARP: "1"
+          TITAN_D3D12_REQUIRE_DEBUG: "1"
+          TITAN_EXPECT_DEVICE: Microsoft Basic Render Driver
+        run: build\bin\Release\D3D12SmokeTests.exe
+
+  sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: ["address,undefined", "thread"]
+    name: sanitizer (${{ matrix.sanitizer }})
+    runs-on: ubuntu-24.04
+    env: { CC: clang, CXX: clang++ }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      # Portable code only (core, Null, Software): GPU drivers drown the reports in their own findings.
+      - run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo $COMMON -DRHI_BACKEND_VULKAN=OFF
+          "-DCMAKE_CXX_FLAGS=-fsanitize=${{ matrix.sanitizer }} -fno-sanitize-recover=all -fno-omit-frame-pointer"
+          "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=${{ matrix.sanitizer }}"
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+        env: { TITAN_SW_THREADS: "4" }

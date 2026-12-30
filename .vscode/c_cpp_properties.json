@@ -1,0 +1,21 @@
+{
+    "configurations": [
+        {
+            "name": "Win32",
+            "includePath": [
+                "${default}",
+                "${workspaceFolder}/RHI",
+                "${workspaceFolder}/tests",
+                "C:/VulkanSDK/*/Include",
+                "${workspaceFolder}/**",
+                "${workspaceFolder}/external/**",
+                "C:/VulkanSDK/1.4.363.1/Lib",
+                "${workspaceFolder}/external/glad/include"
+            ],
+            "compilerPath": "C:/Program Files/LLVM/bin/clang++.exe",
+            "intelliSenseMode": "windows-clang-x64",
+            "windowsSdkVersion": "10.0.26100.0"
+        }
+    ],
+    "version": 4
+}

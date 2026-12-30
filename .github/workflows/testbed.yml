@@ -1,0 +1,74 @@
+name: testbed
+on: [push, pull_request]
+jobs:
+  golden:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jakoch/install-vulkan-sdk-action@v1   # for Slang: the testbed's shaders
+        with: { vulkan_version: 1.4.350.0, cache: true }
+      - name: Let the Slang compiler find its libraries
+        if: runner.os != 'Windows'
+        run: echo "LD_LIBRARY_PATH=$VULKAN_SDK/lib" >> "$GITHUB_ENV"; echo "DYLD_LIBRARY_PATH=$VULKAN_SDK/lib" >> "$GITHUB_ENV"
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRHIFORGE_BUILD_TESTBED=ON -DTESTBED_WITH_SDL=OFF
+          -DRHIFORGE_BUILD_TESTS=OFF -DRHI_BACKEND_VULKAN=OFF -DRHI_BACKEND_OPENGL=OFF -DRHI_BACKEND_WEBGPU=OFF
+          -DRHI_BACKEND_D3D12=OFF -DRHI_BACKEND_D3D11=OFF -DRHI_BACKEND_WEBGL1=OFF
+          -DRHIFORGE_BUILD_SLANG_COMPILER=ON
+      - run: cmake --build build --config Release --target testbed
+      - run: ctest --test-dir build -C Release -R testbed --output-on-failure
+
+  bench:
+    # Parent and new commit are built and measured on the same runner, so they are comparable.
+    runs-on: ubuntu-latest
+    env:
+      FLAGS: >-
+        -DCMAKE_BUILD_TYPE=Release -DRHIFORGE_BUILD_TESTBED=ON -DTESTBED_WITH_SDL=OFF -DRHIFORGE_BUILD_TESTS=OFF
+        -DRHI_BACKEND_VULKAN=OFF -DRHI_BACKEND_OPENGL=OFF -DRHI_BACKEND_WEBGPU=OFF -DRHIFORGE_BUILD_SLANG_COMPILER=ON
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+      - uses: jakoch/install-vulkan-sdk-action@v1   # for Slang: the testbed's shaders
+        with: { vulkan_version: 1.4.350.0, cache: true }
+      - name: Let the Slang compiler find its libraries
+        if: runner.os != 'Windows'
+        run: echo "LD_LIBRARY_PATH=$VULKAN_SDK/lib" >> "$GITHUB_ENV"; echo "DYLD_LIBRARY_PATH=$VULKAN_SDK/lib" >> "$GITHUB_ENV"
+      - name: Measure this commit
+        run: |
+          cmake -S . -B build $FLAGS && cmake --build build --target testbed -j
+          python3 examples/engine_testbed/tools/ci_bench.py run build/bin/testbed results/head
+      - name: Measure the parent commit and compare
+        run: |
+          git worktree add ../base HEAD^
+          if ! grep -q RHIFORGE_BUILD_TESTBED ../base/CMakeLists.txt; then echo "parent has no testbed"; exit 0; fi
+          cmake -S ../base -B ../base/build $FLAGS && cmake --build ../base/build --target testbed -j
+          python3 examples/engine_testbed/tools/ci_bench.py run ../base/build/bin/testbed results/base
+          set -o pipefail
+          python3 examples/engine_testbed/tools/ci_bench.py compare results/base results/head 15 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "bench-${{ github.sha }}", path: results }
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jakoch/install-vulkan-sdk-action@v1   # for Slang: the testbed's shaders
+        with: { vulkan_version: 1.4.350.0, cache: true }
+      - name: Let the Slang compiler find its libraries
+        if: runner.os != 'Windows'
+        run: echo "LD_LIBRARY_PATH=$VULKAN_SDK/lib" >> "$GITHUB_ENV"; echo "DYLD_LIBRARY_PATH=$VULKAN_SDK/lib" >> "$GITHUB_ENV"
+      - name: Build the shader compiler for this machine
+        run: |
+          cmake -S . -B build-host -DCMAKE_BUILD_TYPE=Release -DRHIFORGE_BUILD_SLANG_COMPILER=ON -DRHIFORGE_BUILD_TESTS=OFF -DRHI_BACKEND_VULKAN=OFF -DRHI_BACKEND_WEBGPU=OFF
+          cmake --build build-host --target rhi_slangc -j
+      - uses: mymindstorm/setup-emsdk@v14
+      - run: emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release -DRHIFORGE_BUILD_TESTBED=ON -DRHIFORGE_BUILD_SOLAR=OFF -DRHI_BACKEND_WEBGL1=ON -DRHI_BACKEND_VULKAN=OFF -DRHI_SLANGC="$PWD/build-host/bin/rhi_slangc"
+      - run: cmake --build build-web --target testbed -j
+      - uses: actions/upload-artifact@v4
+        with: { name: testbed-web, path: build-web/bin }

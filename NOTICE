@@ -1,0 +1,19 @@
+RhiForge
+Copyright 2026 The RhiForge Authors
+
+Licensed under the Apache License, Version 2.0 (see the LICENSE file in this directory).
+
+RhiForge is a render hardware interface: one C++20 API over Vulkan, Direct3D 12, Direct3D 11, OpenGL / OpenGL ES,
+WebGL 1 and WebGPU. It originated inside the TitanForge engine and is being separated into a standalone library.
+
+Optional third-party components. RhiForge does not bundle them; each backend compiles against the ones for the API
+it targets, and each project's own licence applies to its code:
+
+  - Vulkan-Headers and vulkan.hpp (Khronos Group)               - the Vulkan backend
+  - VulkanMemoryAllocator (GPUOpen)                              - the Vulkan backend
+  - glad (OpenGL loader generator)                               - the OpenGL backend
+  - webgpu-headers with Dawn or wgpu-native                      - the WebGPU backend
+  - the Windows SDK (d3d12, d3d11, dxgi, d3dcompiler)            - the Direct3D backends
+
+D3D12 Memory Allocator (fetched at configure time for the D3D12 backend)
+Copyright (c) 2019-2026 Advanced Micro Devices, Inc. MIT License.

@@ -1,0 +1,17 @@
+{
+    "configurations": [
+    {
+        "type": "cppvsdbg",
+        "name": "TitanForge",
+        "request": "launch",
+        "program": "${workspaceFolder}/build/bin/testbed.exe",
+        "args": [],
+        "cwd": "${workspaceFolder}",
+        //"terminal":"external",
+        //"externalConsole": true,
+        "console": "externalTerminal",
+        //"miDebuggerPath": "C:/msys64/ucrt64/bin/gdb.exe",
+        "preLaunchTask": "build"
+    }
+    ]
+}

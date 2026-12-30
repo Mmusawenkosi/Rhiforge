@@ -1,0 +1,6 @@
+/doc/
+build/
+build-*/
+external/
+testbed-output/
+__pycache__

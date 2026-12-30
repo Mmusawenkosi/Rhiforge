@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+
+// <RhiForge>/examples/android_pong is the Gradle root.
+def repoRoot = rootProject.projectDir.parentFile.parentFile
+def sdlDir = new File((project.findProperty('sdlDir') ?: "${repoRoot}/external/SDL3").toString())
+def sdlJava = new File(sdlDir, 'android-project/app/src/main/java')
+if (!sdlJava.isDirectory()) {
+    throw new GradleException("SDL3 not found at ${sdlDir}: copy external/SDL3 from TitanForge, or pass -PsdlDir=<path>")
+}
+def abis = (project.findProperty('abis') ?: 'arm64-v8a,armeabi-v7a').toString().split(',')
+
+android {
+    namespace = 'org.rhiforge.pong'
+    compileSdk = 35
+    if (project.hasProperty('ndkVersion')) { ndkVersion = project.property('ndkVersion') }
+
+    defaultConfig {
+        applicationId = 'org.rhiforge.pong'
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = '1.0'
+        ndk { abiFilters.addAll(abis) }
+        externalNativeBuild {
+            cmake { arguments "-DRHIFORGE_SDL3_DIR=${sdlDir.absolutePath.replace('\\', '/')}" }
+        }
+    }
+    externalNativeBuild { cmake { path file('../../../CMakeLists.txt'); version '3.22.1' } }
+    sourceSets { main { java.srcDirs += [sdlJava] } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    // The release build is signed with the debug key so it installs directly. Use your own key to publish.
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.debug } }
+}
