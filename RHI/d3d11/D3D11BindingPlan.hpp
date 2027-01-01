@@ -3,15 +3,16 @@
 
 // D3D11 has flat per-stage binding tables (b / t / s / u slots) and no register spaces, while the
 // RHI's binding model - and the HLSL 5.1 files the D3D12 backend compiles - are (set, binding)
-// addressed: `register(b0, space1)`. This header is the bridge, pure and OS-independent so it is
-// unit-tested everywhere (D3D11Tests):
+// addressed: `register(b0, space1)`. Slang may strip register spaces from generated HLSL, so this
+// header also resolves unqualified registers when their original binding is unambiguous.
+// It is pure and OS-independent so it is unit-tested everywhere (D3D11Tests):
 //
 //   * PlanBindings        walks a pipeline layout in (set, binding) order and hands every binding
 //                         a flat slot in its D3D11 class (cbuffer / SRV / UAV / sampler), checking
 //                         the D3D11 table limits.
 //   * RemapHlslRegisters  rewrites `register(t0, space2)` into `register(t3)` in the HLSL text from
-//                         that plan, so the SAME HLSL files serve D3D12 (spaces) and D3D11 (flat):
-//                         no second copy of the shaders to keep in sync.
+// that plan, so the SAME HLSL files serve D3D12 (spaces) and D3D11 (flat):
+// no second copy of the shaders to keep in sync.
 //
 // Push constants follow the D3D12 convention (range i = `register(b<i>, space<sets.size()>)`) and
 // get one reserved cbuffer slot per range after the layout's own cbuffers.
@@ -68,6 +69,18 @@ namespace rhi::Dx11 {
                 if (reg >= b.binding && reg < b.binding + b.count) { slotOut = b.slot + (reg - b.binding); return true; }
             }
             return false;
+        }
+
+        bool LookupUnqualified(SlotClass cls, uint32_t reg, uint32_t& slotOut) const {
+            const PlannedBinding* match = nullptr;
+            for (const PlannedBinding& b : bindings) {
+                if (b.cls != cls || reg < b.binding || reg >= b.binding + b.count) continue;
+                if (match) return false;
+                match = &b;
+            }
+            if (!match) return false;
+            slotOut = match->slot + (reg - match->binding);
+            return true;
         }
     };
 
@@ -192,6 +205,7 @@ namespace rhi::Dx11 {
             char cls = 0;
             uint32_t reg = 0, space = 0;
             bool hasSpace = false;
+            bool hasComma = false;
             if (ok) {
                 ++j; skip();
                 ok = j < n && (src[j] == 'b' || src[j] == 't' || src[j] == 's' || src[j] == 'u' ||
@@ -207,6 +221,7 @@ namespace rhi::Dx11 {
             if (ok) {
                 skip();
                 if (j < n && src[j] == ',') {
+                    hasComma = true;
                     ++j; skip();
                     if (src.compare(j, 5, "space") == 0) {
                         j += 5;
@@ -216,9 +231,9 @@ namespace rhi::Dx11 {
                         skip();
                     }
                 }
-                ok = hasSpace && j < n && src[j] == ')';
+                ok = j < n && src[j] == ')' && (hasSpace || !hasComma);
             }
-            if (!ok) { // not a space-qualified register: copy the keyword and carry on
+            if (!ok) {
                 out.text.append("register");
                 i += 8;
                 continue;
@@ -226,6 +241,22 @@ namespace rhi::Dx11 {
             ++j; // past ')'
             const SlotClass slotClass = cls == 'b' ? SlotClass::Cbv : cls == 't' ? SlotClass::Srv : cls == 'u' ? SlotClass::Uav : SlotClass::Sampler;
             uint32_t slot = 0;
+            if (!hasSpace) {
+                if (!plan.LookupUnqualified(slotClass, reg, slot)) {
+                    out.unmapped.push_back(std::string(1, cls) + std::to_string(reg) + " (register space unavailable or ambiguous)");
+                    out.text.append(src.substr(i, j - i));
+                } else if (slot == reg) {
+                    out.text.append(src.substr(i, j - i));
+                } else {
+                    out.text += "register(";
+                    out.text.push_back(cls);
+                    out.text += std::to_string(slot);
+                    out.text.push_back(')');
+                    ++out.rewritten;
+                }
+                i = j;
+                continue;
+            }
             if (!plan.Lookup(slotClass, space, reg, slot)) {
                 const auto key = std::make_tuple(cls, space, reg);
                 auto it = spill.find(key);

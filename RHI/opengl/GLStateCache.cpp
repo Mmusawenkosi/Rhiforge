@@ -69,25 +69,6 @@ namespace rhi::Gl {
         }
     }
 
-    // The attribute setup is issued for every enabled attribute of the new pipeline; attributes the
-    // old pipeline enabled and the new one does not are disabled. The VAO (bound by the command
-    // list when it binds the mesh's VAO) holds the storage; glVertexAttribPointer binds the
-    // currently-bound GL_ARRAY_BUFFER as the source, so the mesh VBO must be bound while applying.
-    void GLStateCache::ApplyAttribs(const Pipeline& next) {
-        for (uint32_t i = 0; i < 16; ++i) {
-            const bool was = m_pipe.attribEnabled[i] != 0;
-            const bool now = i < next.attribCount && next.attribEnabled[i] != 0;
-            if (!was && !now) continue;
-            if (was && !now) {
-                RHI_GL_CALL(glDisableVertexAttribArray, i);
-                continue;
-            }
-            if (!was && now) RHI_GL_CALL(glEnableVertexAttribArray, i);
-            // Pointer state itself lives in the mesh's VAO (captured at mesh upload time);
-            // SetVertexBuffer binds that VAO. Only enable/disable is pipeline state.
-        }
-    }
-
     void GLStateCache::ApplyPipeline(const Pipeline& next) {
         // Count the pipeline-block skips (each unchanged field = one GL call avoided).
         if (next.program == m_pipe.program) ++m_skipsThisFrame;
@@ -107,7 +88,6 @@ namespace rhi::Gl {
         ApplyDepth(next);
         ApplyStencil(next);
         ApplyBlend(next);
-        ApplyAttribs(next);
         m_pipe = next;
     }
 

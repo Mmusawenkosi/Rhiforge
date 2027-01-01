@@ -156,6 +156,15 @@ namespace {
         r.Reset();
         EXPECT_EQ(r.Allocate(), 1u);
     }
+
+    TEST(D3D12Descriptors, RingAllocatesContiguousRanges) {
+        DescriptorRing r;
+        r.Init(8);
+        EXPECT_EQ(r.Allocate(4), 1u);
+        EXPECT_EQ(r.Allocate(), 5u);
+        EXPECT_FALSE(r.Allocate(3));
+        EXPECT_FALSE(r.Allocate(0));
+    }
 }
 
 } // namespace descriptors

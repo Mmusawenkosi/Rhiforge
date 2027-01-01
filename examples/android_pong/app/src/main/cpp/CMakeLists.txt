@@ -10,3 +10,6 @@ target_compile_features(main PRIVATE cxx_std_20)
 target_link_libraries(main PRIVATE RhiForge::rhi SDL3::SDL3 log)
 target_link_options(main PRIVATE -Wl,-z,max-page-size=16384)        # 16 KB page devices
 target_link_options(SDL3-shared PRIVATE -Wl,-z,max-page-size=16384)
+target_include_directories(main PRIVATE "${PROJECT_SOURCE_DIR}/examples/common")
+include("${PROJECT_SOURCE_DIR}/cmake/RhiSlangShaders.cmake")
+rhiforge_slang_shader(main PongShaderPack "${CMAKE_CURRENT_SOURCE_DIR}/pong.slang" vertexMain fragmentMain)

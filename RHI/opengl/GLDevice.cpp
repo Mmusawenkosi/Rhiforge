@@ -26,6 +26,51 @@ namespace rhi::Gl {
         void* LoadProc(const char* name) { return t_loaderWindow ? t_loaderWindow->GetGLProcAddress(name) : nullptr; }
 #endif
 
+        void
+#if defined(RHI_GLES)
+        GL_APIENTRY
+#else
+        GLAD_API_PTR
+#endif
+        OnGlDebugMessage(GLenum, GLenum type, GLuint id, GLenum severity, GLsizei length,
+                         const GLchar* message, const void*) {
+            if (severity > GL_DEBUG_SEVERITY_MEDIUM
+                && type != GL_DEBUG_TYPE_ERROR && type != GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR)
+                return;
+            const std::string_view text(message ? message : "", message && length > 0
+                ? static_cast<size_t>(length) : (message ? std::strlen(message) : 0));
+            if (severity == GL_DEBUG_SEVERITY_HIGH || type == GL_DEBUG_TYPE_ERROR
+                || type == GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR) {
+                RHI_LOG_ERROR("OpenGL debug message (type=0x{:x}, id={}, severity=0x{:x}): {}",
+                              type, id, severity, text);
+            } else {
+                RHI_LOG_WARN("OpenGL debug message (type=0x{:x}, id={}, severity=0x{:x}): {}",
+                             type, id, severity, text);
+            }
+        }
+
+        const char* GlErrorName(GLenum error) {
+            switch (error) {
+                case GL_INVALID_ENUM: return "GL_INVALID_ENUM";
+                case GL_INVALID_VALUE: return "GL_INVALID_VALUE";
+                case GL_INVALID_OPERATION: return "GL_INVALID_OPERATION";
+                case GL_INVALID_FRAMEBUFFER_OPERATION: return "GL_INVALID_FRAMEBUFFER_OPERATION";
+                case GL_OUT_OF_MEMORY: return "GL_OUT_OF_MEMORY";
+                default: return "unknown GL error";
+            }
+        }
+
+        bool HasGlExtension(const char* extension) {
+            GLint count = 0;
+            RHI_GL_CALL(glGetIntegerv, GL_NUM_EXTENSIONS, &count);
+            for (GLint i = 0; i < count; ++i) {
+                const auto* current = RHI_GL_CALL(glGetStringi, GL_EXTENSIONS, static_cast<GLuint>(i));
+                if (current && std::strcmp(reinterpret_cast<const char*>(current), extension) == 0)
+                    return true;
+            }
+            return false;
+        }
+
         bool LoadGLFunctions(NativeWindow& window) {
 #if defined(RHI_GLES)
             (void)window; // Android / browser: the symbols come from the system library
@@ -53,6 +98,7 @@ namespace rhi::Gl {
             auto load = [&window](const char* name) -> void* { return window.GetGLProcAddress(name); };
             hooks.drawArraysIndirect = reinterpret_cast<Fn_DrawArraysIndirect>(load("glDrawArraysIndirect"));
             hooks.drawElementsIndirect = reinterpret_cast<Fn_DrawElementsIndirect>(load("glDrawElementsIndirect"));
+            hooks.multiDrawElementsIndirect = reinterpret_cast<Fn_MultiDrawElementsIndirect>(load("glMultiDrawElementsIndirect"));
             hooks.dispatchCompute = reinterpret_cast<Fn_DispatchCompute>(load("glDispatchCompute"));
             hooks.dispatchComputeIndirect = reinterpret_cast<Fn_DispatchComputeIndirect>(load("glDispatchComputeIndirect"));
             hooks.memoryBarrier = reinterpret_cast<Fn_MemoryBarrier>(load("glMemoryBarrier"));
@@ -212,23 +258,24 @@ namespace rhi::Gl {
                 }
                 pos += strlen("uniform");
             }
-            // Storage blocks (compute, GL 4.3+): layout(std430) buffer Name { ... }; — same
-            // declaration-order convention as the uniform blocks.
+            // Storage blocks (GL 4.3+): layout(std430) buffer Name { ... }; with the brace on the
+            // same line or a later one (SPIRV-Cross). A block read by both stages counts once.
+            const auto isIdent = [](char c) { return isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+            const auto isSpace = [](char c) { return isspace(static_cast<unsigned char>(c)) != 0; };
             pos = 0;
             while ((pos = source.find("buffer", pos)) != std::string::npos) {
-                const size_t lineStart = source.rfind('\n', pos) + 1;
-                const size_t lineEnd = source.find('\n', pos);
-                const std::string line = source.substr(lineStart, (lineEnd == std::string::npos ? source.size() : lineEnd) - lineStart);
-                size_t brace = line.find('{');
-                size_t semi = line.find(';');
-                if (brace != std::string::npos && (semi == std::string::npos || brace < semi) && line.find("uniform") == std::string::npos) {
-                    size_t end = brace;
-                    while (end > 0 && line[end - 1] == ' ') --end;
-                    size_t start = end;
-                    while (start > 0 && (isalnum(static_cast<unsigned char>(line[start - 1])) || line[start - 1] == '_')) --start;
-                    if (end > start) storages.push_back(line.substr(start, end - start));
-                }
-                pos += strlen("buffer");
+                const size_t after = pos + strlen("buffer");
+                const bool word = (pos == 0 || !isIdent(source[pos - 1])) && after < source.size() && isSpace(source[after]);
+                pos = after;
+                if (!word) continue;
+                size_t start = after;
+                while (start < source.size() && isSpace(source[start])) ++start;
+                size_t end = start;
+                while (end < source.size() && isIdent(source[end])) ++end;
+                size_t brace = end;
+                while (brace < source.size() && isSpace(source[brace])) ++brace;
+                if (end > start && brace < source.size() && source[brace] == '{')
+                    pushUnique(storages, source.substr(start, end - start));
             }
         }
     }
@@ -238,12 +285,38 @@ namespace rhi::Gl {
     }
 
     // context
-    GLDevice::GLDevice(const DeviceConfig& config, NativeWindow& window) : m_window(window) {
+    GLDevice::GLDevice(const DeviceConfig& config, NativeWindow& window)
+        : m_window(window), m_debugValidation(config.enableValidation) {
         CreateContext(config.vsync);
         FillCaps();
+        SetupDebugOutput();
         OpenProgramCache(config.pipelineCachePath);
         const GpuInfo info = GetGpuInfo();
         RHI_LOG_INFO("OpenGL RHI device: {} | {} | {}", info.vendor.empty() ? "?" : info.vendor, info.apiVersion.empty() ? "?" : info.apiVersion, info.deviceName);
+    }
+
+    void GLDevice::SetupDebugOutput() {
+        if (!m_debugValidation) return;
+        m_glDebugMessageCallback = reinterpret_cast<Fn_DebugMessageCallback>(
+            m_window.GetGLProcAddress("glDebugMessageCallback"));
+        const bool core = m_gles ? (m_glMajor > 3 || (m_glMajor == 3 && m_glMinor >= 2))
+                                 : (m_glMajor > 4 || (m_glMajor == 4 && m_glMinor >= 3));
+        if (m_glDebugMessageCallback && (core || HasGlExtension("GL_KHR_debug"))) {
+            RHI_GL_CALL(glEnable, GL_DEBUG_OUTPUT);
+            RHI_GL_CALL(glEnable, GL_DEBUG_OUTPUT_SYNCHRONOUS);
+            m_glDebugMessageCallback(&OnGlDebugMessage, nullptr);
+            RHI_LOG_INFO("OpenGL validation: synchronous KHR_debug messages enabled");
+        } else {
+            m_glDebugMessageCallback = nullptr;
+            RHI_LOG_INFO("OpenGL validation: KHR_debug unavailable; checking glGetError after command replay");
+        }
+    }
+
+    void GLDevice::ReportGlErrors(const char* operation) {
+        if (!m_debugValidation) return;
+        for (GLenum error = RHI_GL_CALL(glGetError); error != GL_NO_ERROR; error = RHI_GL_CALL(glGetError)) {
+            RHI_LOG_ERROR("OpenGL error after {}: {} (0x{:x})", operation, GlErrorName(error), error);
+        }
     }
 
     // Spelled out here so the ES headers need not define them.
@@ -357,6 +430,7 @@ namespace rhi::Gl {
         LoadExtendedFunctions(m_window, hooks);
         m_glDrawArraysIndirect = hooks.drawArraysIndirect;
         m_glDrawElementsIndirect = hooks.drawElementsIndirect;
+        m_glMultiDrawElementsIndirect = hooks.multiDrawElementsIndirect;
         m_glDispatchCompute = hooks.dispatchCompute;
         m_glDispatchComputeIndirect = hooks.dispatchComputeIndirect;
         m_glMemoryBarrier = hooks.memoryBarrier;
@@ -440,6 +514,8 @@ namespace rhi::Gl {
         m_caps.indirectDraw = gl40 && m_glDrawArraysIndirect && m_glDrawElementsIndirect;
         m_caps.dispatchIndirect = m_caps.compute && m_glDispatchComputeIndirect;
         m_caps.indirectFirstInstance = gl46;
+        // baseInstance in the args offsets instanced attributes from GL 4.2 (gl_InstanceID excludes it).
+        m_caps.multiDrawIndirect = gl43 && m_caps.indirectDraw && m_glMultiDrawElementsIndirect;
         // Task 2: readback is real now. MemoryType::Readback buffers are PBOs
         // (GL_PIXEL_PACK_BUFFER), CopyTextureToBuffer fills them through glGetTexImage, and
         // ReadBufferSync maps them. The fence-based completion lives in Submit: the pack PBO
@@ -610,6 +686,8 @@ namespace rhi::Gl {
         const bool compressed = IsCompressedFormat(d.format);
         RHI_GL_CALL(glGenTextures, 1, &rec.texture);
         RHI_GL_CALL(glBindTexture, target, rec.texture);
+        // GL defaults MAX_LEVEL to 1000: a mip filter would then see an incomplete chain and sample black.
+        RHI_GL_CALL(glTexParameteri, target, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(d.mipLevels) - 1);
         // Allocate every level now (levels are immutable storage in the RHI model).
         for (uint32_t level = 0; level < d.mipLevels; ++level) {
             const uint32_t w = std::max(1u, d.width >> level), h = std::max(1u, d.height >> level);
@@ -813,7 +891,17 @@ namespace rhi::Gl {
                                 break;
                             }
                         }
-                        if (!entry.pairedSampler) entry.slot = nextTextureUnit++; // standalone: own unit
+                        if (!entry.pairedSampler) {
+                            const bool textureFollows = std::ranges::any_of(layout->desc.bindings, [&](const BindingDesc& candidate) {
+                                return candidate.type == BindingType::SampledTexture;
+                            });
+                            if (textureFollows) {
+                                entry.slot = nextTextureUnit;
+                                entry.pairedSampler = true;
+                            } else {
+                                entry.slot = nextTextureUnit++; // standalone: own unit
+                            }
+                        }
                         outSlots.push_back(entry);
                         continue;
                     }
@@ -965,22 +1053,6 @@ namespace rhi::Gl {
             rec.state.srcAlpha = blend.srcAlpha; rec.state.dstAlpha = blend.dstAlpha; rec.state.alphaOp = blend.alphaOp;
             rec.state.writeMask = {blend.red, blend.green, blend.blue, blend.alpha};
         }
-        uint32_t attribCount = 0;
-        for (const VertexLayout& vl : d.vertexBuffers) {
-            for (const VertexAttribute& a : vl.attributes) {
-                if (a.location < 16) {
-                    rec.state.attribEnabled[a.location] = 1;
-                    rec.state.attribSize[a.location] = VertexComponents(a.format);
-                    rec.state.attribType[a.location] = ToGl(a.format);
-                    rec.state.attribNormalized[a.location] = a.format == VertexFormat::Unorm8x4 ? GL_TRUE : GL_FALSE;
-                    rec.state.attribOffset[a.location] = a.offset;
-                    rec.state.attribDivisor[a.location] = vl.step == VertexStep::PerInstance ? 1 : 0;
-                    if (a.location >= attribCount) attribCount = a.location + 1;
-                }
-            }
-        }
-        rec.state.attribCount = attribCount;
-        rec.state.stride = d.vertexBuffers.empty() ? 0 : d.vertexBuffers[0].stride;
         rec.vertexLayouts = d.vertexBuffers;
         rec.hasPushBlock = !pl->desc.pushConstants.empty(); // Draws bind the emulated TitanPush ring
         return m_pipelines.Allocate(std::move(rec));
@@ -1189,6 +1261,7 @@ namespace rhi::Gl {
         const size_t commandCount = list->CommandCount(); // Replay() consumes the list, so count BEFORE it runs
         const auto replayStart = FrameSpikeMeter::Clock::now();
         list->Replay(); // GL records nothing native: the list replays its commands on the GL context now
+        ReportGlErrors("command replay");
         m_spikes.NoteReplay(FrameSpikeMeter::MsSince(replayStart), commandCount);
     }
 
@@ -1231,10 +1304,12 @@ namespace rhi::Gl {
     void GLDevice::WaitIdle() { RHI_GL_CALL(glFinish); }
 
     // caches
-    GLuint GLDevice::VaoFor(PipelineHandle pipeline, const std::vector<BufferHandle>& vertex, BufferHandle index) {
+    GLuint GLDevice::VaoFor(PipelineHandle pipeline, const std::vector<BufferHandle>& vertex,
+                            const std::vector<uint64_t>& vertexOffsets, BufferHandle index) {
         VaoKey key;
         key.pipeline = pipeline.value;
         for (BufferHandle b : vertex) key.vertices.push_back(b.value);
+        key.vertexOffsets = vertexOffsets;
         key.index = index ? index.value : 0;
         auto it = m_vaos.find(key);
         if (it != m_vaos.end()) return it->second;
@@ -1254,10 +1329,18 @@ namespace rhi::Gl {
             for (const VertexAttribute& a : pipe->vertexLayouts[slot].attributes) {
                 if (a.location >= 16) continue;
                 RHI_GL_CALL(glEnableVertexAttribArray, a.location);
-                RHI_GL_CALL(glVertexAttribPointer, a.location, VertexComponents(a.format), ToGl(a.format),
-                              a.format == VertexFormat::Unorm8x4 ? GL_TRUE : GL_FALSE,
-                              static_cast<GLsizei>(pipe->vertexLayouts[slot].stride),
-                              reinterpret_cast<const GLvoid*>(static_cast<uintptr_t>(a.offset)));
+                const uintptr_t offset = static_cast<uintptr_t>(a.offset)
+                                       + (slot < vertexOffsets.size() ? static_cast<uintptr_t>(vertexOffsets[slot]) : 0);
+                if (a.format == VertexFormat::UInt32) {
+                    RHI_GL_CALL(glVertexAttribIPointer, a.location, VertexComponents(a.format), ToGl(a.format),
+                                static_cast<GLsizei>(pipe->vertexLayouts[slot].stride),
+                                reinterpret_cast<const GLvoid*>(offset));
+                } else {
+                    RHI_GL_CALL(glVertexAttribPointer, a.location, VertexComponents(a.format), ToGl(a.format),
+                                a.format == VertexFormat::Unorm8x4 ? GL_TRUE : GL_FALSE,
+                                static_cast<GLsizei>(pipe->vertexLayouts[slot].stride),
+                                reinterpret_cast<const GLvoid*>(offset));
+                }
                 const GLuint divisor = pipe->vertexLayouts[slot].step == VertexStep::PerInstance ? 1 : 0;
                 if (divisor) RHI_GL_CALL(glVertexAttribDivisor, a.location, divisor);
             }

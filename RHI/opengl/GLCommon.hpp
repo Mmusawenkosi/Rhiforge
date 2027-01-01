@@ -133,6 +133,25 @@
 
 #include "RHI/NativeWindow.hpp"
 
+#ifndef GL_DEBUG_OUTPUT
+#define GL_DEBUG_OUTPUT 0x92E0
+#endif
+#ifndef GL_DEBUG_OUTPUT_SYNCHRONOUS
+#define GL_DEBUG_OUTPUT_SYNCHRONOUS 0x8242
+#endif
+#ifndef GL_DEBUG_TYPE_ERROR
+#define GL_DEBUG_TYPE_ERROR 0x824C
+#endif
+#ifndef GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR
+#define GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR 0x824E
+#endif
+#ifndef GL_DEBUG_SEVERITY_HIGH
+#define GL_DEBUG_SEVERITY_HIGH 0x9146
+#endif
+#ifndef GL_DEBUG_SEVERITY_MEDIUM
+#define GL_DEBUG_SEVERITY_MEDIUM 0x9147
+#endif
+
 namespace rhi::Gl {
     // Creates the GL context on the window and loads the entry points, exactly as the legacy
     // renderer does (the best profile this platform offers; ES 3.2 -> 3.0 on mobile / browser,
@@ -144,11 +163,27 @@ namespace rhi::Gl {
     // instant crash). Distinct typedef names: glad may define its own for the same functions.
     using Fn_DrawArraysIndirect   = void (*)(GLenum mode, const void* indirect);
     using Fn_DrawElementsIndirect = void (*)(GLenum mode, GLenum type, const void* indirect);
+    using Fn_MultiDrawElementsIndirect = void (*)(GLenum mode, GLenum type, const void* indirect, GLsizei drawcount, GLsizei stride);
     using Fn_DispatchCompute      = void (*)(GLuint numGroupsX, GLuint numGroupsY, GLuint numGroupsZ);
     using Fn_DispatchComputeIndirect = void (*)(GLintptr indirect);
     using Fn_MemoryBarrier        = void (*)(GLbitfield barriers);
     using Fn_GetProgramResourceIndex = GLuint (*)(GLuint program, GLenum programInterface, const char* name);
     using Fn_ShaderStorageBlockBinding = void (*)(GLuint program, GLuint storageBlockIndex, GLuint storageBlockBinding);
+    using Fn_DebugProc = void (
+#if defined(RHI_GLES)
+        GL_APIENTRY
+#else
+        GLAD_API_PTR
+#endif
+        *)(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length,
+           const GLchar* message, const void* userParam);
+    using Fn_DebugMessageCallback = void (
+#if defined(RHI_GLES)
+        GL_APIENTRY
+#else
+        GLAD_API_PTR
+#endif
+        *)(Fn_DebugProc callback, const void* userParam);
     // KHR_debug (desktop GL 4.3 core, GLES 3.2, WebGL2 through the extension) — debug
     // groups in the command stream and object labels for RenderDoc / apitrace captures.
     using Fn_PushDebugGroup       = void (*)(GLenum source, GLuint id, GLsizei length, const char* message);

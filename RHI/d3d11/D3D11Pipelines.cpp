@@ -42,7 +42,7 @@ namespace rhi::Dx11 {
             const std::string_view text(reinterpret_cast<const char*>(shader.code.data()), shader.code.size());
             const HlslRemapResult remapped = RemapHlslRegisters(text, plan);
             for (const std::string& u : remapped.unmapped)
-                RHI_LOG_WARN("D3D11: pipeline '{}': shader '{}' declares register {} which the pipeline layout does not bind (spilled to an unused slot)", pipelineName, shader.name, u);
+                RHI_LOG_WARN("D3D11: pipeline '{}': shader '{}' register {} cannot be mapped to an unambiguous pipeline slot", pipelineName, shader.name, u);
             std::string errors;
             if (!impl.CompileHlsl(remapped.text, shader.name.c_str(), shader.entryPoint.c_str(), ShaderProfile11(stage, impl.featureLevel), out.blob, errors)) {
                 RHI_LOG_ERROR("D3D11: pipeline '{}': compiling '{}' ({}) failed:\n{}", pipelineName, shader.name, ShaderProfile11(stage, impl.featureLevel), errors);

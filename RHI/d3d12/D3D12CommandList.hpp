@@ -64,6 +64,8 @@ namespace rhi::Dx12 {
         void DrawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex, uint32_t firstInstance) override;
         void DrawIndirect(BufferHandle argsBuffer, uint64_t offset) override;
         void DrawIndexedIndirect(BufferHandle argsBuffer, uint64_t offset) override;
+        void DrawIndexedIndirectCount(BufferHandle argsBuffer, BufferHandle countBuffer,
+                                      uint32_t maxDraws, uint64_t argsOffset, uint64_t countOffset) override;
         void BeginComputePass(const char* name) override;
         void EndComputePass() override;
         void SetComputePipeline(ComputePipelineHandle pipeline) override;

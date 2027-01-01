@@ -67,6 +67,12 @@ namespace rhi {
         // on Vulkan / WebGPU; plain DrawIndexed has no such constraint).
         virtual void DrawIndirect(BufferHandle argsBuffer, uint64_t offset = 0) = 0;
         virtual void DrawIndexedIndirect(BufferHandle argsBuffer, uint64_t offset = 0) = 0;
+        // `drawCount` tightly packed DrawIndexedIndirectArgs sharing the bound state. Native
+        // multi-draw where the backend overrides this; otherwise one indirect draw per record.
+        virtual void MultiDrawIndexedIndirect(BufferHandle argsBuffer, uint32_t drawCount, uint64_t offset = 0) {
+            for (uint32_t i = 0; i < drawCount; ++i)
+                DrawIndexedIndirect(argsBuffer, offset + uint64_t(i) * sizeof(DrawIndexedIndirectArgs));
+        }
         // Indirect with a DEVICE-side count (caps.indirectCount). maxDraws is the args
         // array's capacity; countBuffer/countOffset names one uint32 the GPU reads at draw time
         // (a compute cull pass writes it — no host round trip, no overdraw beyond maxDraws).

@@ -29,7 +29,7 @@ namespace {
 #if defined(__EMSCRIPTEN__)
         rhi::GraphicsAPI api = rhi::GraphicsAPI::WebGPU;
 #else
-        rhi::GraphicsAPI api = rhi::GraphicsAPI::Vulkan;
+        rhi::GraphicsAPI api = rhi::GraphicsAPI::OpenGL;
 #endif
         int width = 1280, height = 720, frames = 0; // frames 0 = until quit (headless: 120)
         bool headless = false, vsync = false, overlay = true, validation = false;

@@ -146,6 +146,13 @@ namespace rhi {
         }
 
         // device-side count / dispatch args
+        void MultiDrawIndexedIndirect(BufferHandle argsBuffer, uint32_t drawCount, uint64_t offset) override {
+            if (!drawCount) return;
+            if (!CheckIndirectArgs("MultiDrawIndexedIndirect", argsBuffer, offset, uint64_t(drawCount) * sizeof(DrawIndexedIndirectArgs))) return;
+            if (!CheckDraw("MultiDrawIndexedIndirect", true)) return;
+            m_inner->MultiDrawIndexedIndirect(argsBuffer, drawCount, offset);
+        }
+
         void DrawIndirectCount(BufferHandle argsBuffer, BufferHandle countBuffer, uint32_t maxDraws,
                                uint64_t argsOffset, uint64_t countOffset) override {
             if (!m_dev.GetCaps().indirectCount) { Err("DrawIndirectCount needs caps.indirectCount"); return; }

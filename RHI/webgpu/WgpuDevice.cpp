@@ -289,14 +289,11 @@ namespace rhi::Wgpu {
 
         WGPUDeviceDescriptor deviceDesc = {};
         deviceDesc.label = View("TitanForge device");
-        // No required limits: the renderer only uses what every WebGPU device has. The one
-        // OPTIONAL feature the query pools want is requested when the adapter has it, so
-        // caps.timestampQueries says yes only then (a browser without it keeps the feature off
-        // and validation refuses the pool's creation with a message).
-        WGPUFeatureName features[3];
+        // Request optional features the backend uses when the adapter supports them.
+        WGPUFeatureName features[4];
         size_t featureCount = 0;
         for (const WGPUFeatureName feature : {WGPUFeatureName_TimestampQuery, WGPUFeatureName_TextureCompressionBC,
-                                              WGPUFeatureName_TextureCompressionASTC}) {
+                                              WGPUFeatureName_TextureCompressionASTC, WGPUFeatureName_IndirectFirstInstance}) {
             if (wgpuAdapterHasFeature(m_adapter.get(), feature)) features[featureCount++] = feature;
         }
         deviceDesc.requiredFeatureCount = featureCount;

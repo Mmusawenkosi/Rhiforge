@@ -12,7 +12,6 @@
     #include <emscripten.h>
 #endif
 
-#include <cstring>
 #include <ctime>
 #include <exception>
 #include <memory>
@@ -24,84 +23,11 @@
 #include "RHI/Log.hpp"
 #include "RHI/SurfaceDesc.hpp"
 #include "RHI/Swapchain.hpp"
+#include "SlangShaders.hpp"
+#include "SolarShaderPack.hpp"
 #include "SolarSim.hpp"
 
 namespace {
-
-    constexpr const char* kShader = R"wgsl(
-struct V {
-    @builtin(position) position: vec4f,
-    @location(0) uv: vec2f,
-    @location(1) color: vec4f,
-    @location(2) light: vec4f,
-    @location(3) params: vec4f,
-};
-
-@vertex fn vs(@builtin(vertex_index) index: u32, @location(0) rect: vec4f, @location(1) color: vec4f,
-              @location(2) light: vec4f, @location(3) params: vec4f) -> V {
-    var corners = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
-                                  vec2f(-1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0));
-    let corner = corners[index];
-    var out: V;
-    out.position = vec4f(rect.xy + corner * rect.zw, 0.0, 1.0);
-    out.uv = corner;
-    out.color = color;
-    out.light = light;
-    out.params = params;
-    return out;
-}
-
-fn noise(p: vec3f) -> f32 {
-    return sin(p.x * 3.1 + sin(p.y * 4.3)) * sin(p.y * 3.7 + sin(p.z * 5.1)) * sin(p.z * 2.9 + sin(p.x * 4.7));
-}
-
-// Colors are premultiplied: alpha 0 with a color adds light (the glows).
-@fragment fn fs(v: V) -> @location(0) vec4f {
-    let r = length(v.uv);
-    let edge = fwidth(r);
-    let kind = i32(v.light.w + 0.5);
-
-    if (kind == 0) {
-        let a = v.color.a * clamp(1.0 - r * r, 0.0, 1.0);
-        return vec4f(v.color.rgb * a, a);
-    }
-    if (kind == 3) {
-        let t = v.params.z;
-        let p = vec3f(v.uv * 14.0, t * 0.4);
-        let disc = 1.0 - smoothstep(0.31 - edge, 0.31 + edge, r);
-        let surface = vec3f(1.0, 0.78, 0.32) + vec3f(0.14, 0.10, 0.02) * (noise(p) + noise(p * 2.3));
-        let glow = v.color.rgb * pow(clamp(1.0 - r, 0.0, 1.0), 2.6) * (1.25 + 0.06 * sin(t * 1.7));
-        return vec4f(surface * disc + glow * (1.0 - disc), disc);
-    }
-
-    let coverage = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, r);
-    let n = vec3f(v.uv, sqrt(max(1.0 - r * r, 0.0)));
-    let spin = v.params.z;
-    let p = vec3f(n.x * cos(spin) + n.z * sin(spin), n.y, n.z * cos(spin) - n.x * sin(spin));
-    let day = max(dot(n, v.light.xyz), 0.0);
-    let rim = pow(1.0 - n.z, 2.5);
-    var color: vec3f;
-
-    if (kind == 2) {
-        let height = noise(p * 1.3 + 2.0) + 0.5 * noise(p * 2.9) + 0.25 * noise(p * 6.1);
-        let land = smoothstep(0.05, 0.12, height);
-        var ground = mix(v.color.rgb, mix(vec3f(0.18, 0.50, 0.20), vec3f(0.62, 0.52, 0.30), clamp(height, 0.0, 1.0)), land);
-        ground = mix(ground, vec3f(0.95), smoothstep(0.82, 0.9, abs(p.y)));
-        let clouds = smoothstep(0.2, 0.75, noise(p * 2.2 + 5.0) + 0.5 * noise(p * 4.7));
-        ground = mix(ground, vec3f(1.0), clouds * 0.75);
-        let cities = land * step(0.55, noise(p * 14.0)) * (1.0 - smoothstep(0.0, 0.15, day));
-        color = ground * (0.05 + day) + vec3f(1.0, 0.75, 0.35) * cities * 0.8
-              + vec3f(0.25, 0.55, 1.0) * rim * (0.15 + day);
-    } else {
-        let warp = noise(p * 2.0 + v.params.w);
-        let stripes = sin(p.y * v.params.y + warp * 2.0);
-        let speckle = noise(p * 4.0 + v.params.w * 3.0);
-        let surface = v.color.rgb * (1.0 + v.params.x * (stripes + speckle));
-        color = surface * (0.05 + day) + v.color.rgb * rim * day * 0.4;
-    }
-    return vec4f(color * coverage, coverage);
-}
-)wgsl";
 
     struct App {
         SDL_Window* window = nullptr;
@@ -112,6 +38,7 @@ fn noise(p: vec3f) -> f32 {
         rhi::ShaderHandle vs, fs;
         rhi::PipelineLayoutHandle layout;
         rhi::PipelineHandle pipeline;
+        rhi::BufferHandle corners;
         rhi::BufferHandle instances;
 
         solar::Scene scene;
@@ -154,22 +81,25 @@ fn noise(p: vec3f) -> f32 {
         swap.preferredFormat = rhi::Format::BGRA8Unorm;
         app.swapchain = app.device->CreateSwapchain(app.surface.get(), swap);
 
-        rhi::ShaderDesc shader;
-        shader.language = rhi::ShaderLanguage::WGSL;
-        shader.code = std::as_bytes(std::span(kShader, std::strlen(kShader)));
-        shader.stage = rhi::ShaderStage::Vertex;
-        shader.entryPoint = "vs";
-        app.vs = app.device->CreateShader(shader);
-        shader.stage = rhi::ShaderStage::Fragment;
-        shader.entryPoint = "fs";
-        app.fs = app.device->CreateShader(shader);
+        if (!examples::CreateShaders(*app.device, app.device->GetAPI(), std::span(SolarShaderPack),
+                                     "solar", app.vs, app.fs))
+            throw std::runtime_error("cannot create Slang solar-system shaders");
         app.layout = app.device->CreatePipelineLayout(rhi::PipelineLayoutDesc{});
+
+        constexpr float kCorners[] = {-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1};
+        app.corners = app.device->CreateBuffer(
+            {.size = sizeof(kCorners), .usage = rhi::BufferUsage::Vertex, .name = "quad corners"},
+            std::as_bytes(std::span(kCorners)));
+
+        rhi::VertexLayout corners;
+        corners.stride = 2 * sizeof(float);
+        corners.attributes = {{0, rhi::VertexFormat::Float32x2, 0}};
 
         rhi::VertexLayout stream;
         stream.stride = sizeof(solar::Sprite);
         stream.step = rhi::VertexStep::PerInstance;
         for (uint32_t i = 0; i < 4; ++i)
-            stream.attributes.push_back({i, rhi::VertexFormat::Float32x4, i * 4 * uint32_t(sizeof(float))});
+            stream.attributes.push_back({i + 1, rhi::VertexFormat::Float32x4, i * 4 * uint32_t(sizeof(float))});
 
         rhi::ColorTargetState target;
         target.format = app.swapchain->GetFormat();
@@ -183,7 +113,7 @@ fn noise(p: vec3f) -> f32 {
         pipeline.vertex = app.vs;
         pipeline.fragment = app.fs;
         pipeline.layout = app.layout;
-        pipeline.vertexBuffers = {stream};
+        pipeline.vertexBuffers = {corners, stream};
         pipeline.primitive.cull = rhi::CullMode::None;
         pipeline.colorTargets = {target};
         pipeline.name = "solar";
@@ -275,7 +205,8 @@ fn noise(p: vec3f) -> f32 {
         pass.name = "solar";
         app.commands->BeginRenderPass(pass);
         app.commands->SetPipeline(app.pipeline);
-        app.commands->SetVertexBuffer(0, app.instances);
+        app.commands->SetVertexBuffer(0, app.corners);
+        app.commands->SetVertexBuffer(1, app.instances);
         app.commands->Draw(6, uint32_t(sprites.size()));
         app.commands->EndRenderPass();
         app.device->Submit(*app.commands);
@@ -285,6 +216,7 @@ fn noise(p: vec3f) -> f32 {
 
     void Destroy(App& app) {
         if (app.device) {
+            app.device->Destroy(app.corners);
             app.device->Destroy(app.instances);
             app.device->Destroy(app.pipeline);
             app.device->Destroy(app.layout);

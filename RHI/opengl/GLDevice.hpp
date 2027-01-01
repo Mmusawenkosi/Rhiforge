@@ -44,6 +44,7 @@ namespace rhi::Gl {
     struct GlHooks {
         Fn_DrawArraysIndirect drawArraysIndirect = nullptr;
         Fn_DrawElementsIndirect drawElementsIndirect = nullptr;
+        Fn_MultiDrawElementsIndirect multiDrawElementsIndirect = nullptr;
         Fn_DispatchCompute dispatchCompute = nullptr;
         Fn_DispatchComputeIndirect dispatchComputeIndirect = nullptr;
         Fn_MemoryBarrier memoryBarrier = nullptr;
@@ -220,6 +221,7 @@ namespace rhi::Gl {
         // false when a pointer is missing, so a null call can never happen through the RHI.
         Fn_DrawArraysIndirect DrawArraysIndirectFn() const { return m_glDrawArraysIndirect; }
         Fn_DrawElementsIndirect DrawElementsIndirectFn() const { return m_glDrawElementsIndirect; }
+        Fn_MultiDrawElementsIndirect MultiDrawElementsIndirectFn() const { return m_glMultiDrawElementsIndirect; }
         Fn_DispatchCompute DispatchComputeFn() const { return m_glDispatchCompute; }
         Fn_DispatchComputeIndirect DispatchComputeIndirectFn() const { return m_glDispatchComputeIndirect; }
         Fn_MemoryBarrier MemoryBarrierFn() const { return m_glMemoryBarrier; }
@@ -229,7 +231,8 @@ namespace rhi::Gl {
         // VAO cache: (pipeline, vertex buffers, index buffer) -> one configured VAO
         // GL captures vertex attrib pointers AND the element buffer binding in the VAO, so a mesh
         // drawn with a pipeline gets one VAO, configured on first use and reused after.
-        GLuint VaoFor(PipelineHandle pipeline, const std::vector<BufferHandle>& vertex, BufferHandle index);
+        GLuint VaoFor(PipelineHandle pipeline, const std::vector<BufferHandle>& vertex,
+                       const std::vector<uint64_t>& vertexOffsets, BufferHandle index);
 
         // FBO cache: offscreen render-pass attachments -> one framebuffer
         // The window's default framebuffer cannot be attached to an FBO, so passes into the
@@ -276,6 +279,8 @@ namespace rhi::Gl {
         void DropVaosTouching(Handle<OtherTag>) {} // samplers / shaders / layouts / groups
 
         void CreateContext(bool vsync);
+        void SetupDebugOutput();
+        void ReportGlErrors(const char* operation);
         void FillCaps();
         void UploadTextureLevel0(TextureRec& rec, std::span<const std::byte> data, uint32_t level, uint32_t width, uint32_t height);
         void BindBufferTemp(GLenum target, GLuint buffer);
@@ -291,6 +296,7 @@ namespace rhi::Gl {
         GLuint m_pushRing = 0;
 
         NativeWindow& m_window;
+        bool m_debugValidation = false;
         bool m_gles = false;
         bool m_contextLost = false;     // A GL driver reset was seen (sticky)
         uint32_t m_glMajor = 0, m_glMinor = 0;
@@ -298,6 +304,7 @@ namespace rhi::Gl {
         DeviceCaps m_caps;
         Fn_DrawArraysIndirect m_glDrawArraysIndirect = nullptr;
         Fn_DrawElementsIndirect m_glDrawElementsIndirect = nullptr;
+        Fn_MultiDrawElementsIndirect m_glMultiDrawElementsIndirect = nullptr;
         Fn_DispatchCompute m_glDispatchCompute = nullptr;
         Fn_DispatchComputeIndirect m_glDispatchComputeIndirect = nullptr;
         Fn_MemoryBarrier m_glMemoryBarrier = nullptr;
@@ -307,6 +314,7 @@ namespace rhi::Gl {
         Fn_PushDebugGroup m_glPushDebugGroup = nullptr;
         Fn_PopDebugGroup m_glPopDebugGroup = nullptr;
         Fn_ObjectLabel m_glObjectLabel = nullptr;
+        Fn_DebugMessageCallback m_glDebugMessageCallback = nullptr;
         // glGetGraphicsResetStatus (ARB_robustness / GLES); null = no loss detection.
         Fn_GetGraphicsResetStatus m_glGetGraphicsResetStatus = nullptr;
 
@@ -342,11 +350,17 @@ namespace rhi::Gl {
         Fn_GetQueryObjectui64v m_glGetQueryObjectui64v = nullptr;
 
         // VAO cache (keys are handle values; entries vanish when any handle is destroyed)
-        struct VaoKey { uint32_t pipeline = 0; std::vector<uint32_t> vertices; uint32_t index = 0; };
+        struct VaoKey {
+            uint32_t pipeline = 0;
+            std::vector<uint32_t> vertices;
+            std::vector<uint64_t> vertexOffsets;
+            uint32_t index = 0;
+        };
         struct VaoKeyLess {
             bool operator()(const VaoKey& a, const VaoKey& b) const {
                 if (a.pipeline != b.pipeline) return a.pipeline < b.pipeline;
                 if (a.vertices != b.vertices) return a.vertices < b.vertices;
+                if (a.vertexOffsets != b.vertexOffsets) return a.vertexOffsets < b.vertexOffsets;
                 return a.index < b.index;
             }
         };

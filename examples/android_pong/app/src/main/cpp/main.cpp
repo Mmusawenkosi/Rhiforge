@@ -18,7 +18,8 @@
 #include "RHI/SurfaceDesc.hpp"
 #include "RHI/Swapchain.hpp"
 #include "Pong.hpp"
-#include "Shaders.hpp"
+#include "PongShaderPack.hpp"
+#include "SlangShaders.hpp"
 
 namespace {
 
@@ -118,17 +119,8 @@ namespace {
         swap.preferredFormat = rhi::Format::RGBA8Unorm;   // not sRGB: both backends show the same colors
         g.swapchain = g.device->CreateSwapchain(g.surface.get(), swap);
 
-        rhi::ShaderDesc shader;
-        shader.entryPoint = "main";
-        shader.language = vulkan ? rhi::ShaderLanguage::SPIRV : rhi::ShaderLanguage::GLSL;
-        shader.stage = rhi::ShaderStage::Vertex;
-        shader.code = vulkan ? std::as_bytes(std::span(pong::shaders::kVertexSpirv))
-                             : std::as_bytes(std::span(pong::shaders::kVertexEs, std::strlen(pong::shaders::kVertexEs)));
-        g.vs = g.device->CreateShader(shader);
-        shader.stage = rhi::ShaderStage::Fragment;
-        shader.code = vulkan ? std::as_bytes(std::span(pong::shaders::kFragmentSpirv))
-                             : std::as_bytes(std::span(pong::shaders::kFragmentEs, std::strlen(pong::shaders::kFragmentEs)));
-        g.fs = g.device->CreateShader(shader);
+        if (!examples::CreateShaders(*g.device, api, std::span(PongShaderPack), "pong", g.vs, g.fs, !vulkan))
+            throw std::runtime_error("cannot create Slang Pong shaders");
         g.layout = g.device->CreatePipelineLayout(rhi::PipelineLayoutDesc{});
 
         rhi::VertexLayout stream;

@@ -540,11 +540,12 @@ namespace rhi::VK {
             throw rhi::Error(rhi::ErrorCode::NoCompatibleDevice, "No Vulkan physical devices found on this system.");
         }
 
-        auto score = [](const vk::raii::PhysicalDevice& d) {
+        auto deviceTypeScore = [](const vk::raii::PhysicalDevice& d) {
             switch (d.getProperties().deviceType) {
-                case vk::PhysicalDeviceType::eDiscreteGpu:   return 3;
-                case vk::PhysicalDeviceType::eIntegratedGpu: return 2;
-                case vk::PhysicalDeviceType::eVirtualGpu:    return 1;
+                case vk::PhysicalDeviceType::eDiscreteGpu:   return 1000;
+                case vk::PhysicalDeviceType::eIntegratedGpu: return 800;
+                case vk::PhysicalDeviceType::eVirtualGpu:    return 400;
+                case vk::PhysicalDeviceType::eCpu:           return 100;
                 default: return 0;
             }
         };
@@ -569,12 +570,16 @@ namespace rhi::VK {
                 continue;
             }
 
-            // Any tier is viable (dynamic rendering core/KHR or the render-pass
-            // fallback); the rejection reasons left are the hard ones above.
-            int s = score(d) + (meetsRequest ? 4 : 0);
+            // Prefer stronger GPU classes, while rewarding the optional features used by
+            // modern rendering paths. A version request is a smaller tie-breaker, not a
+            // reason to choose a weaker adapter over a substantially more capable GPU.
+            const int typeScore = deviceTypeScore(d);
+            const int featureScore = ScoreDeviceFeatures(probe);
+            const int apiScore = static_cast<int>(VK_VERSION_MINOR(props.apiVersion)) * 5;
+            const int s = typeScore + featureScore + apiScore + (meetsRequest ? 25 : 0);
             RHI_LOG_INFO(
-                "GPU '{}' candidate (score={}, api={}.{}, meetsRequest={}, DR core/khr={}/{}, sync2 core/khr={}/{}, anisotropy={})",
-                name, s, VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion), meetsRequest,
+                "GPU '{}' candidate (score={}, type={}, features={}, api={}.{}, meetsRequest={}, DR core/khr={}/{}, sync2 core/khr={}/{}, anisotropy={})",
+                name, s, typeScore, featureScore, VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion), meetsRequest,
                 probe.dynamicRendering, probe.khrDynamicRendering,
                 probe.synchronization2, probe.khrSynchronization2,
                 probe.hasSamplerAnisotropy);

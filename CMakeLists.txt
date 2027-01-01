@@ -45,7 +45,7 @@ include(FetchContent)
 # options
 option(RHIFORGE_BUILD_SHARED   "Build a shared library (DLL / .so) instead of a static one" OFF)
 option(RHIFORGE_BUILD_TESTS    "Build the unit tests (GoogleTest from external/, or FetchContent)" ON)
-option(RHIFORGE_BUILD_GPU_DRIVEN "Build the Vulkan GPU-driven renderer example"                 OFF)
+option(RHIFORGE_BUILD_GPU_DRIVEN "Build the multi-backend GPU-driven renderer example"          OFF)
 option(RHIFORGE_BUILD_EXAMPLES "Build the examples (win32_triangle)"                ON)
 option(RHIFORGE_INSTALL        "Generate the install rules and the CMake package"              ON)
 

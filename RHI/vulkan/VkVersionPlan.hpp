@@ -83,6 +83,26 @@ namespace rhi::VK {
         bool requireSwapchain = true;
     };
 
+    inline int ScoreDeviceFeatures(const DeviceProbe& p) noexcept {
+        int score = 0;
+        score += (p.bindless || p.khrBindless) ? 120 : 0;
+        score += (p.drawIndirectCount || p.khrDrawIndirectCount) ? 100 : 0;
+        score += (p.shaderDrawParameters || p.khrShaderDrawParameters) ? 80 : 0;
+        score += (p.dynamicRendering || p.khrDynamicRendering) ? 40 : 0;
+        score += (p.synchronization2 || p.khrSynchronization2) ? 30 : 0;
+        score += (p.timelineSemaphore || p.khrTimelineSemaphore) ? 25 : 0;
+        score += (p.bufferDeviceAddress || p.khrBufferDeviceAddress) ? 15 : 0;
+        score += (p.hasSamplerAnisotropy ? 10 : 0);
+        score += (p.hostImageCopy || p.extHostImageCopy) ? 10 : 0;
+        score += (p.hostQueryReset || p.khrHostQueryReset) ? 5 : 0;
+        score += (p.multiview ? 5 : 0);
+        score += (p.storage16 ? 5 : 0);
+        score += (p.extendedDynamicState ? 5 : 0);
+        score += (p.khrDepthStencilResolve ? 5 : 0);
+        score += (p.khrFormatFeatureFlags2 ? 5 : 0);
+        return score;
+    }
+
     // the decision
     struct VersionPlan {
         uint32_t effectiveVersion = 0;     // min(requested, device): what Caps.apiVersion reports

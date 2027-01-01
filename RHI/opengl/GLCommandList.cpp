@@ -49,6 +49,9 @@ namespace rhi::Gl {
     void GLCommandList::EndComputePass() { m_cmds.emplace_back(CmdComputeEnd{}); }
     void GLCommandList::SetComputePipeline(ComputePipelineHandle pipeline) { m_cmds.emplace_back(CmdComputePipeline{pipeline}); }
     void GLCommandList::Dispatch(uint32_t x, uint32_t y, uint32_t z) { m_cmds.emplace_back(CmdDispatch{x, y, z}); }
+    void GLCommandList::MultiDrawIndexedIndirect(BufferHandle argsBuffer, uint32_t drawCount, uint64_t offset) {
+        if (drawCount) m_cmds.emplace_back(CmdDrawIndirect{argsBuffer, offset, true, drawCount});
+    }
     void GLCommandList::DispatchIndirect(BufferHandle argsBuffer, uint64_t offset) { m_cmds.emplace_back(CmdDispatchIndirect{argsBuffer, offset}); }
     void GLCommandList::CopyTextureToTexture(const TextureCopyRegion& region) { m_cmds.emplace_back(CmdCopyTexTex{region}); }
     void GLCommandList::BlitTexture(const BlitRegion& region) { m_cmds.emplace_back(CmdBlit{region}); }
@@ -158,6 +161,14 @@ namespace rhi::Gl {
                         const GLDevice::SamplerRec* sampler = m_dev.GetSampler(slot.staticSampler);
                         if (sampler) samplerGl = sampler->sampler;
                     }
+                    // A bind-group sampler paired with this unit must survive the texture bind.
+                    for (const GLDevice::SlotEntry& other : slots) {
+                        if (other.set != set || !other.pairedSampler || other.slot != slot.slot) continue;
+                        for (const GLDevice::BindGroupRec::Entry& e : group->entries) {
+                            if (e.binding != other.binding) continue;
+                            if (const GLDevice::SamplerRec* sampler = m_dev.GetSampler(e.sampler)) samplerGl = sampler->sampler;
+                        }
+                    }
                     m_dev.State().BindTextureUnit(slot.slot, texture->texture, samplerGl, ToGlTarget(texture->desc.dimension));
                 } else if (slot.type == BindingType::Sampler) {
                     const GLDevice::SamplerRec* sampler = m_dev.GetSampler(entry.sampler);
@@ -194,7 +205,9 @@ namespace rhi::Gl {
         m_pipeRec = nullptr;
         for (auto& g : m_applied) g = {};
         for (auto& b : m_vertexBuffers) b = {};
+        for (auto& offset : m_vertexOffsets) offset = 0;
         m_indexBuffer = {};
+        m_indexOffset = 0;
 
         // Which framebuffer: the swapchain's back buffer is the default framebuffer (texture 0);
         // any other attachment set is an FBO from the device's cache.
@@ -300,7 +313,7 @@ namespace rhi::Gl {
     }
 
     void GLCommandList::DoGroup(const CmdGroup& c) {
-        if (!m_inPass || c.set >= kMaxBindGroups) return;
+        if ((!m_inPass && !m_inCompute) || c.set >= kMaxBindGroups) return; // compute passes bind groups too
         if (!m_dev.GetBindGroup(c.group)) return;
         m_applied[c.set] = {c.group, c.dynamicOffset};
     }
@@ -309,6 +322,7 @@ namespace rhi::Gl {
         if (!m_inPass || c.slot >= kMaxVertexBuffers) return;
         if (!m_dev.GetBuffer(c.buffer)) return;
         m_vertexBuffers[c.slot] = c.buffer;
+        m_vertexOffsets[c.slot] = c.offset;
     }
 
     void GLCommandList::DoIndex(const CmdIndex& c) {
@@ -316,6 +330,7 @@ namespace rhi::Gl {
         if (!m_dev.GetBuffer(c.buffer)) return;
         m_indexBuffer = c.buffer;
         m_indexType = c.type;
+        m_indexOffset = c.offset;
     }
 
     void GLCommandList::DoViewport(const CmdViewport& c) { m_dev.State().SetViewport(c.viewport.x, c.viewport.y, c.viewport.width, c.viewport.height); }
@@ -332,7 +347,7 @@ namespace rhi::Gl {
     void GLCommandList::DoDraw(const CmdDraw& c) {
         if (!m_inPass || !m_pipeRec) return;
         DrawCommon(c.instanceCount);
-        const GLuint vao = m_dev.VaoFor(m_pipeline, m_vertexBuffers, {});
+        const GLuint vao = m_dev.VaoFor(m_pipeline, m_vertexBuffers, m_vertexOffsets, {});
         RHI_GL_CALL(glBindVertexArray, vao);
         if (c.instanceCount > 1) {
             RHI_GL_CALL(glDrawArraysInstanced, m_pipeRec->state.topology, static_cast<GLint>(c.firstVertex),
@@ -345,17 +360,32 @@ namespace rhi::Gl {
     void GLCommandList::DoDrawIndexed(const CmdDrawIndexed& c) {
         if (!m_inPass || !m_pipeRec) return;
         DrawCommon(c.instanceCount);
-        const GLuint vao = m_dev.VaoFor(m_pipeline, m_vertexBuffers, m_indexBuffer);
+        const GLuint vao = m_dev.VaoFor(m_pipeline, m_vertexBuffers, m_vertexOffsets, m_indexBuffer);
         RHI_GL_CALL(glBindVertexArray, vao);
         const GLenum type = ToGl(m_indexType);
-        const uintptr_t first = static_cast<uintptr_t>(c.firstIndex) * (m_indexType == IndexType::UInt16 ? 2 : 4);
+        const uintptr_t first = static_cast<uintptr_t>(m_indexOffset)
+                              + static_cast<uintptr_t>(c.firstIndex) * (m_indexType == IndexType::UInt16 ? 2 : 4);
+#if !defined(RHI_GLES)
+        if (c.instanceCount > 1) {
+            RHI_GL_CALL(glDrawElementsInstancedBaseVertex, m_pipeRec->state.topology, static_cast<GLsizei>(c.indexCount), type,
+                        reinterpret_cast<const GLvoid*>(first), static_cast<GLsizei>(c.instanceCount), c.baseVertex);
+        } else {
+            RHI_GL_CALL(glDrawElementsBaseVertex, m_pipeRec->state.topology, static_cast<GLsizei>(c.indexCount), type,
+                        reinterpret_cast<const GLvoid*>(first), c.baseVertex);
+        }
+#else
+        if (c.baseVertex != 0) {
+            RHI_LOG_ERROR("OpenGL ES RHI: non-zero base vertex requires GL_EXT_draw_elements_base_vertex");
+            return;
+        }
         if (c.instanceCount > 1) {
             RHI_GL_CALL(glDrawElementsInstanced, m_pipeRec->state.topology, static_cast<GLsizei>(c.indexCount), type,
-                          reinterpret_cast<const GLvoid*>(first), static_cast<GLsizei>(c.instanceCount));
+                        reinterpret_cast<const GLvoid*>(first), static_cast<GLsizei>(c.instanceCount));
         } else {
             RHI_GL_CALL(glDrawElements, m_pipeRec->state.topology, static_cast<GLsizei>(c.indexCount), type,
-                          reinterpret_cast<const GLvoid*>(first));
+                        reinterpret_cast<const GLvoid*>(first));
         }
+#endif
     }
 
     // GPU-driven / indirect
@@ -370,13 +400,21 @@ namespace rhi::Gl {
             return;
         }
         DrawCommon(1); // re-apply the dynamic-offset groups (the instance count lives in the args buffer)
-        const GLuint vao = c.indexed ? m_dev.VaoFor(m_pipeline, m_vertexBuffers, m_indexBuffer)
-                                     : m_dev.VaoFor(m_pipeline, m_vertexBuffers, {});
+        const GLuint vao = c.indexed ? m_dev.VaoFor(m_pipeline, m_vertexBuffers, m_vertexOffsets, m_indexBuffer)
+                                     : m_dev.VaoFor(m_pipeline, m_vertexBuffers, m_vertexOffsets, {});
         RHI_GL_CALL(glBindVertexArray, vao);
         // The args are read from the buffer bound to GL_DRAW_INDIRECT_BUFFER (GL 4.0 core).
         RHI_GL_CALL(glBindBuffer, GL_DRAW_INDIRECT_BUFFER, args->buffer);
         if (c.indexed) {
-            drawElements(m_pipeRec->state.topology, ToGl(m_indexType), reinterpret_cast<const GLvoid*>(static_cast<uintptr_t>(c.offset)));
+            const auto multi = m_dev.MultiDrawElementsIndirectFn();
+            if (c.count > 1 && multi) {
+                multi(m_pipeRec->state.topology, ToGl(m_indexType), reinterpret_cast<const GLvoid*>(static_cast<uintptr_t>(c.offset)),
+                      static_cast<GLsizei>(c.count), static_cast<GLsizei>(sizeof(DrawIndexedIndirectArgs)));
+            } else {
+                for (uint32_t i = 0; i < c.count; ++i)
+                    drawElements(m_pipeRec->state.topology, ToGl(m_indexType), reinterpret_cast<const GLvoid*>(
+                                 static_cast<uintptr_t>(c.offset + uint64_t(i) * sizeof(DrawIndexedIndirectArgs))));
+            }
         } else {
             drawArrays(m_pipeRec->state.topology, reinterpret_cast<const GLvoid*>(static_cast<uintptr_t>(c.offset)));
         }
@@ -412,6 +450,7 @@ namespace rhi::Gl {
         // Only the program is compute state; the cache's raster / depth / blend block is graphics
         // state, so touch the program directly (and forget it, as RecordNative would).
         RHI_GL_CALL(glUseProgram, pipe->program);
+        m_dev.State().ForgetProgram(); // otherwise the next draw keeps the compute program bound
     }
 
     void GLCommandList::DoDispatch(const CmdDispatch& c) {

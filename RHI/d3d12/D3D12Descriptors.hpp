@@ -72,12 +72,12 @@ namespace rhi::Dx12 {
         public:
         void Init(uint32_t capacity) { m_capacity = capacity; Reset(); }
 
-        std::optional<uint32_t> Allocate() {
+        std::optional<uint32_t> Allocate(uint32_t count = 1) {
             uint32_t slot = m_next.load(std::memory_order_relaxed);
-            do {
-                if (slot >= m_capacity) return std::nullopt;
-            } while (!m_next.compare_exchange_weak(slot, slot + 1, std::memory_order_relaxed));
-            return slot;
+            for (;;) {
+                if (count == 0 || slot >= m_capacity || count > m_capacity - slot) return std::nullopt;
+                if (m_next.compare_exchange_weak(slot, slot + count, std::memory_order_relaxed)) return slot;
+            }
         }
 
         // Only once the GPU and every open command list are done with the slots.

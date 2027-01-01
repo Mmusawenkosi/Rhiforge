@@ -107,7 +107,7 @@ namespace rhi::Dx12 {
         // Command lists still recording: their descriptors and resources are not submitted yet.
         std::atomic<uint32_t> openLists{0};
         // The current frame slot's next shader-visible descriptor; empty (and logged) when full.
-        std::optional<uint32_t> AllocateFrameDescriptor();
+        std::optional<uint32_t> AllocateFrameDescriptor(uint32_t count = 1);
 
         // The command allocators: one per outstanding command list (the MT recording contract:
         // any thread may record its own list; each list owns its allocator).

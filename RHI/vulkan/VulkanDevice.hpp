@@ -329,6 +329,9 @@ namespace rhi::Vk {
         private:
         friend class VulkanCommandList;
 
+        // Declared before every Vulkan-owning member so it is destroyed last.
+        std::unique_ptr<rhi::VK::VulkanContext> m_context;
+
         template <typename Tag, typename T>
         void Retire(HandlePool<Tag, T>& pool, Handle<Tag> h) {
             std::optional<T> rec = pool.Take(h);
@@ -481,9 +484,7 @@ namespace rhi::Vk {
         // CreateComputePipeline and the async worker's.
         std::mutex m_pipelineCacheMutex;
 
-        // Sets whose layout has update-after-bind bindings come from THIS
-        // pool (the flag is per-pool; such sets cannot be freed individually, which matches the
-        // tables' lifetime: created once, rewritten every frame, live until the device dies).
+        // Sets whose layout has update-after-bind bindings come from THIS pool.
         std::optional<vk::raii::DescriptorPool> m_bindlessPool; // created on the first bindless set
         vk::DescriptorSet AllocateBindlessSet(vk::DescriptorSetLayout layout, BindGroupRec& rec,
                                               const BindLayoutRec& layoutRec, uint32_t variableEntries);
@@ -521,9 +522,8 @@ namespace rhi::Vk {
         AcquireState m_acquire;
         uint32_t m_timestampValidBits = 0; // The graphics queue family's timestamp counter width
 
-        // Declaration order == creation order; members are destroyed in reverse: deferred queue and resources first,
-        // then pools / sync objects, the context (device, instance) last.
-        std::unique_ptr<rhi::VK::VulkanContext> m_context;
+        // Members are destroyed in reverse: deferred queue and resources first, then pools / sync objects,
+        // and finally the context (device, instance).
         // The render-pass tier's caches. Declared AFTER the context (reverse member
         // destruction frees them before ~unique_ptr<VulkanContext> destroys the device they
         // allocate from).

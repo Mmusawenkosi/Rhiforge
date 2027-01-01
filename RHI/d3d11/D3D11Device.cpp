@@ -271,6 +271,7 @@ namespace rhi::Dx11 {
         m_caps.indirectDraw = fl11;
         m_caps.indirectFirstInstance = fl11; // StartInstanceLocation rides the args buffer
         m_caps.dispatchIndirect = fl11;
+        m_caps.multiDrawIndirect = fl11;     // emulated: one DrawIndexedInstancedIndirect per record
         m_caps.readback = true;
         m_caps.maxComputeWorkGroupCount = D3D11_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION;
         m_caps.textureCompressionBC = true; // BC1-5 are mandatory on every feature level, BC6H / 7 on 11_0

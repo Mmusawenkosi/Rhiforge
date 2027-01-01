@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// The GL backend's state cache: SetPipeline diffs against this so redundant GL calls vanish,
-// as docs/RHI_ARCHITECTURE.md describes ("RenderPipeline = linked program + VAO layout +
-// raster/depth/blend block. SetPipeline diffs against a state cache").
+// The GL backend's state cache: SetPipeline diffs program and raster/depth/blend state.
+// Vertex-input state belongs to each VAO and is configured by GLDevice::VaoFor.
 //
 // A missing diff in this cache
 // (a redundant call going through) costs performance.
@@ -38,17 +37,10 @@ namespace rhi::Gl {
                 GLenum srcColor = GL_ONE, dstColor = GL_ZERO, colorOp = GL_FUNC_ADD;
                 GLenum srcAlpha = GL_ONE, dstAlpha = GL_ZERO, alphaOp = GL_FUNC_ADD;
                 std::array<GLboolean, 4> writeMask{GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
-                // VAO attribute state (one attribute table, as in the vertex layout)
-                std::array<GLuint, 16> attribEnabled{};   // 0 = not set up by any pipeline
-                std::array<GLint, 16> attribSize{};
-                std::array<GLenum, 16> attribType{};
-                std::array<GLboolean, 16> attribNormalized{};
-                std::array<GLuint, 16> attribOffset{};
-                std::array<GLuint, 16> attribDivisor{};
-                GLsizei stride = 0;
-                uint32_t attribCount = 0;
             };
 
+            // Call after a glUseProgram that bypassed the cache.
+            void ForgetProgram() { m_pipe.program = 0; }
             // Emits the GL calls that move the context from the cached state to `next`.
             void ApplyPipeline(const Pipeline& next);
 
@@ -101,8 +93,6 @@ namespace rhi::Gl {
         void ApplyDepth(const Pipeline& next);
         void ApplyStencil(const Pipeline& next);
         void ApplyRaster(const Pipeline& next);
-        void ApplyAttribs(const Pipeline& next);
-
             Pipeline m_pipe;
             uint32_t m_skipsThisFrame = 0; // GL calls the diffs skipped this frame
 

@@ -406,39 +406,47 @@ namespace rhi::Dx12 {
                         m_usesUav = true; // the UAV barrier after each dispatch covers textures too
                         break;
                     }
-                    if (!entry || !entry->texture.IsValid()) break;
-                    auto* tex = m_device.Texture(entry->texture);
-                    if (!tex) { // the table keeps whatever was bound before: wrong texture on screen
-                        static int warned = 0;
-                        if (warned++ < 8) RHI_LOG_WARN("D3D12: bind group '{}' binding {} names a destroyed texture", groupRec->name, binding.binding);
-                        break;
-                    }
-                    // A texture must be in a pixel-shader-readable state when it is sampled. New and
-                    // uploaded colour textures are already PSR (queued writes leave PSR|COPY_SOURCE) and
-                    // rendered-to ones too (EndRenderPass), but a texture that never got data, and every
-                    // sampled DEPTH texture (the shadow map / its 1x1 fallback: COMMON or DEPTH_READ),
-                    // is not. Barriers are legal inside the pass (no render-pass API is in use).
-                    {
-                        // A compute-queue list cannot use the pixel-shader state at all.
+                    const std::optional<uint32_t> slot = impl.AllocateFrameDescriptor(binding.count);
+                    if (!slot) break;
+                    for (uint32_t element = 0; element < binding.count; ++element) {
+                        const BindGroupEntry* arrayEntry = nullptr;
+                        for (const BindGroupEntry& candidate : groupRec->entries) {
+                            if (candidate.binding == binding.binding && candidate.arrayElement == element) {
+                                arrayEntry = &candidate;
+                                break;
+                            }
+                        }
+                        TextureRec* tex = arrayEntry ? m_device.Texture(arrayEntry->texture) : nullptr;
+                        D3D12_CPU_DESCRIPTOR_HANDLE dst = impl.frameHeaps[impl.currentSlot]->GetCPUDescriptorHandleForHeapStart();
+                        dst.ptr += static_cast<SIZE_T>(*slot + element) * impl.descriptorSizeCbvSrvUav;
+                        if (!tex || !tex->srvOffset) {
+                            if (arrayEntry) {
+                                static std::atomic<uint32_t> warned{0};
+                                if (warned.fetch_add(1, std::memory_order_relaxed) < 8)
+                                    RHI_LOG_WARN("D3D12: bind group '{}' binding {} element {} names an unavailable texture",
+                                                 groupRec->name, binding.binding, element);
+                            }
+                            D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};
+                            nullView.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                            nullView.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                            nullView.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                            nullView.Texture2D.MipLevels = 1;
+                            impl.device->CreateShaderResourceView(nullptr, &nullView, dst);
+                            continue;
+                        }
+                        // A texture must be in a shader-readable state before it is sampled.
                         const uint32_t sampled = m_compute ? static_cast<uint32_t>(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)
                                                            : kStatePixelShaderResource;
                         const uint32_t wanted = IsDepthFormat(tex->format) && !m_compute
                             ? (kStatePixelShaderResource | static_cast<uint32_t>(D3D12_RESOURCE_STATE_DEPTH_READ))
                             : sampled;
-                        // Unknown (first use in this list) -> require it; submit resolves the barrier.
-                        // Never move a texture that is currently attached.
-                        const std::optional<uint32_t> now = m_states.Current(entry->texture);
+                        const std::optional<uint32_t> now = m_states.Current(arrayEntry->texture);
                         if (!now || ((*now & wanted) != wanted && *now != kStateRenderTarget && *now != kStateDepthWrite))
-                            TransitionTexture(entry->texture, wanted);
+                            TransitionTexture(arrayEntry->texture, wanted);
+                        D3D12_CPU_DESCRIPTOR_HANDLE src = impl.stagingHeap->GetCPUDescriptorHandleForHeapStart();
+                        src.ptr += static_cast<SIZE_T>(tex->srvOffset);
+                        impl.device->CopyDescriptorsSimple(1, dst, src, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
                     }
-                    // Copy the texture's persistent SRV into this frame slot's shader-visible ring.
-                    const std::optional<uint32_t> slot = impl.AllocateFrameDescriptor();
-                    if (!slot) break;
-                    D3D12_CPU_DESCRIPTOR_HANDLE src = impl.stagingHeap->GetCPUDescriptorHandleForHeapStart();
-                    src.ptr += static_cast<SIZE_T>(tex->srvOffset);
-                    D3D12_CPU_DESCRIPTOR_HANDLE dst = impl.frameHeaps[impl.currentSlot]->GetCPUDescriptorHandleForHeapStart();
-                    dst.ptr += static_cast<SIZE_T>(*slot) * impl.descriptorSizeCbvSrvUav;
-                    impl.device->CopyDescriptorsSimple(1, dst, src, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
                     D3D12_GPU_DESCRIPTOR_HANDLE gpu = impl.frameHeaps[impl.currentSlot]->GetGPUDescriptorHandleForHeapStart();
                     gpu.ptr += uint64_t(*slot) * impl.descriptorSizeCbvSrvUav;
                     RootTable(matched.paramIndex, gpu.ptr);
@@ -524,6 +532,19 @@ namespace rhi::Dx12 {
         if (!rec) return;
         TransitionBuffer(argsBuffer, static_cast<uint32_t>(D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT));
         m_list->ExecuteIndirect(m_device.Impl().signatures.drawIndexed.Get(), 1, static_cast<ID3D12Resource*>(rec->resource), offset, nullptr, 0);
+    }
+
+    void D3D12CommandList::DrawIndexedIndirectCount(BufferHandle argsBuffer, BufferHandle countBuffer,
+                                                    uint32_t maxDraws, uint64_t argsOffset, uint64_t countOffset) {
+        EnsureOpen();
+        auto* args = m_device.Buffer(argsBuffer);
+        auto* count = m_device.Buffer(countBuffer);
+        if (!args || !count) return;
+        TransitionBuffer(argsBuffer, static_cast<uint32_t>(D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT));
+        TransitionBuffer(countBuffer, static_cast<uint32_t>(D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT));
+        m_list->ExecuteIndirect(m_device.Impl().signatures.drawIndexed.Get(), maxDraws,
+                                static_cast<ID3D12Resource*>(args->resource), argsOffset,
+                                static_cast<ID3D12Resource*>(count->resource), countOffset);
     }
 
     void D3D12CommandList::BeginComputePass(const char* name) {

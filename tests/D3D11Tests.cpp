@@ -301,13 +301,64 @@ TEST(D3D11HlslRemap, CommentsStringsAndSpacelessRegistersAreLeftAlone) {
         "Texture2D live : register( t0 , space2 );\n";       // whitespace tolerated
     const HlslRemapResult r = RemapHlslRegisters(hlsl, plan);
     EXPECT_EQ(r.rewritten, 1u);
-    EXPECT_TRUE(r.unmapped.empty());
+    ASSERT_EQ(r.unmapped.size(), 1u);
+    EXPECT_NE(r.unmapped[0].find("b0"), std::string::npos);
     EXPECT_NE(r.text.find("// Texture2D old : register(t0, space2);"), std::string::npos);
     EXPECT_NE(r.text.find("/* SamplerState gone : register(s1, space0); */"), std::string::npos);
     EXPECT_NE(r.text.find("\"register(t0, space2).hlsli\""), std::string::npos);
     EXPECT_NE(r.text.find("cbuffer Blit : register(b0)"), std::string::npos);
     EXPECT_NE(r.text.find("float register_value = 1; int myregister = 2;"), std::string::npos);
     EXPECT_NE(r.text.find("Texture2D live : register(t0);"), std::string::npos) << r.text;
+}
+
+TEST(D3D11HlslRemap, UnqualifiedSlangRegistersFlattenWhenUnambiguous) {
+    std::vector<BindingDesc> compute = {
+        B(0, BindingType::UniformBuffer, ShaderStage::Compute),
+        B(1, BindingType::StorageBuffer, ShaderStage::Compute),
+        B(2, BindingType::StorageBuffer, ShaderStage::Compute)};
+    std::vector<std::span<const BindingDesc>> computeSets = {compute};
+    const BindingPlan computePlan = PlanBindings(computeSets, {});
+    const HlslRemapResult cull = RemapHlslRegisters(
+        "cbuffer camera : register(b0); RWStructuredBuffer<uint> objects : register(u1); "
+        "RWByteAddressBuffer draws : register(u2);", computePlan);
+    EXPECT_EQ(cull.rewritten, 2u);
+    EXPECT_TRUE(cull.unmapped.empty());
+    EXPECT_NE(cull.text.find("objects : register(u0)"), std::string::npos) << cull.text;
+    EXPECT_NE(cull.text.find("draws : register(u1)"), std::string::npos) << cull.text;
+
+    std::vector<BindingDesc> mesh = {
+        B(0, BindingType::UniformBuffer, V), B(1, BindingType::StorageBuffer, V),
+        B(4, BindingType::Sampler, F)};
+    std::vector<BindingDesc> textures = {B(0, BindingType::SampledTexture, F)};
+    std::vector<std::span<const BindingDesc>> meshSets = {mesh, textures};
+    const BindingPlan meshPlan = PlanBindings(meshSets, {});
+    const HlslRemapResult draw = RemapHlslRegisters(
+        "StructuredBuffer<uint> sceneData : register(t1); "
+        "SamplerState linearSampler : register(s4); Texture2D baseColorTexture : register(t0);", meshPlan);
+    EXPECT_EQ(draw.rewritten, 3u);
+    EXPECT_TRUE(draw.unmapped.empty());
+    EXPECT_NE(draw.text.find("sceneData : register(t0)"), std::string::npos) << draw.text;
+    EXPECT_NE(draw.text.find("linearSampler : register(s0)"), std::string::npos) << draw.text;
+    EXPECT_NE(draw.text.find("baseColorTexture : register(t1)"), std::string::npos) << draw.text;
+}
+
+TEST(D3D11HlslRemap, GPUDrivenSingleTextureRegistersFlattenWithoutCollisions) {
+    std::vector<BindingDesc> mesh = {
+        B(0, BindingType::UniformBuffer, V), B(1, BindingType::StorageBuffer, V | F)};
+    std::vector<BindingDesc> textures = {
+        B(0, BindingType::SampledTexture, F), B(1, BindingType::Sampler, F)};
+    std::vector<std::span<const BindingDesc>> sets = {mesh, textures};
+    const BindingPlan plan = PlanBindings(sets, {});
+    const HlslRemapResult result = RemapHlslRegisters(
+        "StructuredBuffer<uint> sceneData : register(t1); "
+        "Texture2D<float4> baseColorTexture : register(t0, space1); "
+        "SamplerState linearSampler : register(s1, space1);", plan);
+
+    EXPECT_EQ(result.rewritten, 3u);
+    EXPECT_TRUE(result.unmapped.empty());
+    EXPECT_NE(result.text.find("sceneData : register(t0)"), std::string::npos) << result.text;
+    EXPECT_NE(result.text.find("baseColorTexture : register(t1)"), std::string::npos) << result.text;
+    EXPECT_NE(result.text.find("linearSampler : register(s0)"), std::string::npos) << result.text;
 }
 
 TEST(D3D11HlslRemap, PushConstantBlockMapsThroughTheNextSpace) {

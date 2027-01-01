@@ -36,6 +36,7 @@ namespace rhi::Gl {
         void DrawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex, uint32_t firstInstance) override;
         void DrawIndirect(BufferHandle argsBuffer, uint64_t offset) override;
         void DrawIndexedIndirect(BufferHandle argsBuffer, uint64_t offset) override;
+        void MultiDrawIndexedIndirect(BufferHandle argsBuffer, uint32_t drawCount, uint64_t offset) override;
         void BeginComputePass(const char* name) override;
         void EndComputePass() override;
         void SetComputePipeline(ComputePipelineHandle pipeline) override;
@@ -76,7 +77,7 @@ namespace rhi::Gl {
         struct CmdStencilRef { uint32_t reference; };
         struct CmdDraw { uint32_t vertexCount, instanceCount, firstVertex, firstInstance; };
         struct CmdDrawIndexed { uint32_t indexCount, instanceCount, firstIndex; int32_t baseVertex; uint32_t firstInstance; };
-        struct CmdDrawIndirect { BufferHandle args; uint64_t offset; bool indexed; };
+        struct CmdDrawIndirect { BufferHandle args; uint64_t offset; bool indexed; uint32_t count = 1; };
         struct CmdComputeBegin { std::string name; };
         struct CmdComputeEnd {};
         struct CmdComputePipeline { ComputePipelineHandle pipeline; };
@@ -137,7 +138,9 @@ namespace rhi::Gl {
         PipelineHandle m_pipeline;
         ComputePipelineHandle m_computePipeline;
         std::vector<BufferHandle> m_vertexBuffers{std::vector<BufferHandle>(kMaxVertexBuffers)};
+        std::vector<uint64_t> m_vertexOffsets{std::vector<uint64_t>(kMaxVertexBuffers)};
         BufferHandle m_indexBuffer;
+        uint64_t m_indexOffset = 0;
         IndexType m_indexType = IndexType::UInt32;
         // Per-set applied group and dynamic offset (re-applied at every draw: that is what a
         // dynamic-offset UBO slice means on GL, emulated with glBindBufferRange).

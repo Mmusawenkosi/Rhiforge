@@ -68,6 +68,9 @@ namespace rhi {
         // feature (enabled by the backend when the device offers it), WebGPU the
         // indirect-first-instance feature, GL 4.6. The plain DrawIndexed has no such constraint.
         bool indirectFirstInstance = false;
+        // MultiDrawIndexedIndirect with args.firstInstance offsetting per-instance vertex streams.
+        // OpenGL 4.3: one native call. D3D11: no core multi-draw, so the RHI loops the draws.
+        bool multiDrawIndirect = false;
         // MemoryType::Readback buffers + IDevice::ReadBufferSync (GPU -> CPU). Vulkan / GL / Null:
         // yes. WebGPU: no yet (mapAsync is callback-based; a blocking read would need Asyncify).
         bool readback = false;
@@ -131,8 +134,9 @@ namespace rhi {
         // features the global tables need). GL and WebGPU report false — the renderer falls
         // back to fixed-size texture ARRAYS there, selected by this flag.
         bool bindless = false;
-        // The per-stage update-after-bind sampled-image limit the bindless tables are sized
-        // against (Vulkan: maxPerStageDescriptorUpdateAfterBindSampledImages). 0 = bindless off.
+        // The usable per-stage update-after-bind sampled-image limit for bindless tables
+        // (Vulkan: min(maxPerStageDescriptorUpdateAfterBindSampledImages,
+        // maxPerStageUpdateAfterBindResources)). 0 = bindless off.
         uint32_t maxBindlessResources = 0;
         // Multi-draw-indirect with a DEVICE-side count (vkCmdDrawIndirectCount /
         // DrawIndexedIndirectCount; the drawIndirectCount feature, Vulkan 1.2 core). A compute

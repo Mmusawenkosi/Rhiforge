@@ -11,7 +11,8 @@
 
 namespace examples {
     inline bool CreateShaders(rhi::IDevice& device, rhi::GraphicsAPI api, std::span<const unsigned char> image,
-                              const char* name, rhi::ShaderHandle& vertex, rhi::ShaderHandle& fragment) {
+                              const char* name, rhi::ShaderHandle& vertex, rhi::ShaderHandle& fragment,
+                              bool openglES = false) {
         const rhi::ShaderPack pack = rhi::ShaderPack::Parse(std::as_bytes(image));
         const char* target = "spirv"; // Vulkan; Software and Null ignore the bytes
         rhi::ShaderLanguage language = rhi::ShaderLanguage::SPIRV;
@@ -19,7 +20,10 @@ namespace examples {
             case rhi::GraphicsAPI::D3D11:
             case rhi::GraphicsAPI::D3D12: target = "hlsl"; language = rhi::ShaderLanguage::HLSL; break;
             case rhi::GraphicsAPI::WebGPU: target = "wgsl"; language = rhi::ShaderLanguage::WGSL; break;
-            case rhi::GraphicsAPI::OpenGL: target = "glsl330"; language = rhi::ShaderLanguage::GLSL; break;
+            case rhi::GraphicsAPI::OpenGL:
+                target = openglES ? "glsl300es" : "glsl330";
+                language = openglES ? rhi::ShaderLanguage::GLSL_ES : rhi::ShaderLanguage::GLSL;
+                break;
             case rhi::GraphicsAPI::WebGL1: target = "glsl100es"; language = rhi::ShaderLanguage::GLSL_ES; break;
             default: break;
         }

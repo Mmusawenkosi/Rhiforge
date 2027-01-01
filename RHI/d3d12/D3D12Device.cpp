@@ -142,6 +142,7 @@ namespace rhi::Dx12 {
         m_caps.asyncReadback = true; // IDevice fallback: blocking, delivered at once
         m_caps.maxPushConstantsSize = 128;
         m_caps.indirectDraw = true;
+        m_caps.indirectCount = true;
         m_caps.indirectFirstInstance = true;
         m_caps.readback = true;
         m_caps.textureCompressionBC = true; // mandatory on every D3D12 feature level
@@ -688,9 +689,9 @@ namespace rhi::Dx12 {
         WaitForSingleObject(fenceEvent, INFINITE);
     }
 
-    std::optional<uint32_t> DeviceImpl::AllocateFrameDescriptor() {
+    std::optional<uint32_t> DeviceImpl::AllocateFrameDescriptor(uint32_t count) {
         DescriptorRing& ring = frameRings[currentSlot];
-        const std::optional<uint32_t> slot = ring.Allocate();
+        const std::optional<uint32_t> slot = ring.Allocate(count);
         if (!slot && ring.ShouldReport())
             RHI_LOG_ERROR("D3D12: more than {} descriptors in one frame; the rest of its bindings are dropped",
                           kShaderVisibleCbvSrvUavPerFrame - 1);

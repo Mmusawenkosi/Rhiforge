@@ -21,7 +21,8 @@ if(EMSCRIPTEN)
     return()   # the other examples are desktop programs
 endif()
 
-if(WIN32 AND RHIFORGE_BUILD_GPU_DRIVEN AND RHI_BACKEND_VULKAN)
+if(WIN32 AND RHIFORGE_BUILD_GPU_DRIVEN AND
+   (RHI_BACKEND_VULKAN OR RHI_BACKEND_D3D12 OR RHI_BACKEND_D3D11 OR RHI_BACKEND_OPENGL OR RHI_BACKEND_WEBGPU))
     add_subdirectory(gpu_driven) # needs rhi_slangc; downloads tinyGLTF
 endif()
 

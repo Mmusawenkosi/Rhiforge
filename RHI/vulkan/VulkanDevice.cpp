@@ -272,7 +272,8 @@ namespace rhi::Vk {
             const auto props2 = m_context->GetPhysicalDevice()
                 .getProperties2<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceVulkan12Properties>();
             const vk::PhysicalDeviceVulkan12Properties& p12 = props2.template get<vk::PhysicalDeviceVulkan12Properties>();
-            m_caps.maxBindlessResources = p12.maxPerStageDescriptorUpdateAfterBindSampledImages;
+            m_caps.maxBindlessResources = std::min(p12.maxPerStageDescriptorUpdateAfterBindSampledImages,
+                                                   p12.maxPerStageUpdateAfterBindResources);
             // sparseResidencyImage2D is a core FEATURE; the virtual address space is a limit
             m_caps.sparseResidency = coreFeatures.sparseResidencyImage2D == VK_TRUE
                                   && props2.template get<vk::PhysicalDeviceProperties2>().properties.limits.sparseAddressSpaceSize > (1ull << 30);
@@ -1096,6 +1097,7 @@ namespace rhi::Vk {
         flagsInfo.bindingCount = static_cast<uint32_t>(bindingFlags.size());
         flagsInfo.pBindingFlags = bindingFlags.data();
         info.pNext = &flagsInfo;
+        if (rec.updateAfterBind) info.flags |= vk::DescriptorSetLayoutCreateFlagBits::eUpdateAfterBindPool;
         rec.layout = vk::raii::DescriptorSetLayout(m_context->GetDevice(), info);
         rec.desc = d;
         return m_bindLayouts.Allocate(std::move(rec));
@@ -1130,9 +1132,8 @@ namespace rhi::Vk {
         return MakeDescriptorPool(freeable, false);
     }
 
-    // The bindless overload: UPDATE_AFTER_BIND pools cannot free sets individually (the flag
-    // pairs with bulk-reset semantics), which is exactly the tables' lifetime - created once,
-    // rewritten every frame, alive until the device dies.
+    // The bindless overload uses UPDATE_AFTER_BIND and FREE_DESCRIPTOR_SET together because
+    // vk::raii::DescriptorSet owns and frees each allocated set.
     vk::raii::DescriptorPool VulkanDevice::MakeDescriptorPool(bool freeable, bool updateAfterBind) {
         const uint32_t perType = kSetsPerPool * kMaxBindingsPerGroup;
         std::array<vk::DescriptorPoolSize, 7> sizes{{
@@ -1158,7 +1159,7 @@ namespace rhi::Vk {
     // actually fills (variableEntries; 0 = the declared maximum from the layout).
     vk::DescriptorSet VulkanDevice::AllocateBindlessSet(vk::DescriptorSetLayout layout, BindGroupRec& rec,
                                                         const BindLayoutRec& layoutRec, uint32_t variableEntries) {
-        if (!m_bindlessPool) m_bindlessPool = MakeDescriptorPool(/*freeable=*/false, /*updateAfterBind=*/true);
+        if (!m_bindlessPool) m_bindlessPool = MakeDescriptorPool(/*freeable=*/true, /*updateAfterBind=*/true);
         vk::DescriptorSetAllocateInfo allocInfo{};
         allocInfo.descriptorPool = *m_bindlessPool;
         allocInfo.descriptorSetCount = 1;
@@ -1174,7 +1175,7 @@ namespace rhi::Vk {
         vk::raii::DescriptorSets sets(m_context->GetDevice(), allocInfo);
         rec.set = std::move(sets.front());
         rec.transient = false;
-        rec.pool = ~0u; // the bindless pool never frees sets individually
+        rec.pool = ~0u; // bindless sets are not tracked by the persistent-pool accounting book
         return *rec.set;
     }
 
@@ -1260,7 +1261,7 @@ namespace rhi::Vk {
         m_deferred.Defer([keep, this]() mutable {
             const uint32_t pool = keep->pool;
             keep.reset(); // ~raii::DescriptorSet frees the set back into its pool
-            ReleaseSetAccounting(pool);
+            if (pool != ~0u) ReleaseSetAccounting(pool);
         });
     }
 

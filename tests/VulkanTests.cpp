@@ -14,6 +14,7 @@
 #include <fstream>
 #include <memory>
 #include <span>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -71,6 +72,16 @@ DeviceProbe BareDevice(uint32_t version) {
     return p;
 }
 } // namespace
+
+TEST(VulkanVersions, DeviceScoreRewardsGpuDrivenFeatures) {
+    DeviceProbe probe = BareDevice(V10);
+    const int baseline = ScoreDeviceFeatures(probe);
+    probe.khrBindless = true;
+    probe.khrDrawIndirectCount = true;
+    probe.khrShaderDrawParameters = true;
+    EXPECT_EQ(ScoreDeviceFeatures(probe), baseline + 300);
+    EXPECT_GT(ScoreDeviceFeatures(FullDevice(V13)), ScoreDeviceFeatures(BareDevice(V10)));
+}
 
 // packed versions
 
@@ -1082,6 +1093,76 @@ TEST_F(VulkanBackend, HeadlessDevice) {
 
     EXPECT_EQ(device->FramesInFlight(), 2u);
     EXPECT_EQ(device->FrameIndex(), 0u);
+}
+
+TEST_F(VulkanBackend, ComputePassStartsCommandBufferBeforeBindingPipeline) {
+    ASSERT_TRUE(device);
+    const std::array<uint32_t, 35> spirv = {
+        0x07230203, 0x00010000, 0, 5, 0,
+        0x00020011, 1,                         // OpCapability Shader
+        0x0003000e, 0, 1,                      // OpMemoryModel Logical GLSL450
+        0x0005000f, 5, 3, 0x6e69616d, 0,      // OpEntryPoint GLCompute %3 "main"
+        0x00060010, 3, 17, 1, 1, 1,           // OpExecutionMode %3 LocalSize 1 1 1
+        0x00020013, 1,                         // %1 = OpTypeVoid
+        0x00030021, 2, 1,                      // %2 = OpTypeFunction %1
+        0x00050036, 1, 3, 0, 2,               // %3 = OpFunction %1 None %2
+        0x000200f8, 4,                         // %4 = OpLabel
+        0x000100fd,                            // OpReturn
+        0x00010038                             // OpFunctionEnd
+    };
+    ShaderDesc shaderDesc;
+    shaderDesc.stage = ShaderStage::Compute;
+    shaderDesc.code = std::as_bytes(std::span(spirv));
+    shaderDesc.name = "empty-compute";
+    const ShaderHandle shader = device->CreateShader(shaderDesc);
+    ASSERT_TRUE(shader);
+    const PipelineLayoutHandle layout = device->CreatePipelineLayout({});
+    ASSERT_TRUE(layout);
+    const ComputePipelineHandle pipeline = device->CreateComputePipeline({.shader = shader, .layout = layout});
+    ASSERT_TRUE(pipeline);
+
+    auto commands = device->CreateCommandList();
+    commands->BeginComputePass("compute command buffer");
+    commands->SetComputePipeline(pipeline);
+    commands->Dispatch(1, 1, 1);
+    commands->EndComputePass();
+    device->Submit(*commands);
+    device->WaitIdle();
+}
+
+TEST_F(VulkanBackend, UpdateAfterBindLayoutUsesUpdateAfterBindPoolFlag) {
+    ASSERT_TRUE(device);
+    if (!device->GetCaps().bindless) GTEST_SKIP() << "descriptor indexing is not supported";
+
+    BindingDesc binding;
+    binding.type = BindingType::SampledTexture;
+    binding.count = 4;
+    binding.updateAfterBind = true;
+    binding.partiallyBound = true;
+    binding.variableCount = true;
+    BindLayoutDesc desc;
+    desc.bindings.push_back(binding);
+    const BindLayoutHandle layout = device->CreateBindLayout(desc);
+    ASSERT_TRUE(layout);
+
+    const TextureHandle texture = device->CreateTexture(
+        {.width = 1, .height = 1, .format = Format::RGBA8Unorm, .usage = TextureUsage::Sampled},
+        {});
+    ASSERT_TRUE(texture);
+    BindGroupDesc groupDesc;
+    groupDesc.layout = layout;
+    groupDesc.variableCountEntries = 1;
+    BindGroupEntry entry;
+    entry.binding = 0;
+    entry.texture = texture;
+    groupDesc.entries.push_back(entry);
+    const BindGroupHandle group = device->CreateBindGroup(groupDesc);
+    ASSERT_TRUE(group);
+
+    device->Destroy(group);
+    device->Destroy(texture);
+    device->Destroy(layout);
+    device->WaitIdle();
 }
 
 // The explicit version request is honoured and REPORTED (the achieved level rides

@@ -511,6 +511,7 @@ namespace rhi::Vk {
     void VulkanCommandList::BeginComputePass(const char*) {
         if (m_inPass) { RHI_LOG_ERROR("Vulkan RHI: BeginComputePass inside a render pass"); return; }
         if (m_inCompute) { RHI_LOG_ERROR("Vulkan RHI: BeginComputePass inside a compute pass"); return; }
+        Cb();
         m_inCompute = true;
         m_layout = vk::PipelineLayout{}; // state is per pass, as in WebGPU
         m_layoutSetCount = 0;
