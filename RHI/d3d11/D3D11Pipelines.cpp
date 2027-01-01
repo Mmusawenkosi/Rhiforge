@@ -95,7 +95,7 @@ namespace rhi::Dx11 {
         return true;
     }
 
-    // ---- graphics pipelines -----------------------------------------------------------------------------
+    // graphics pipelines
     PipelineHandle D3D11Device::CreateRenderPipeline(const RenderPipelineDesc& desc) {
         DeviceImpl& impl = *m_impl;
         const char* name = desc.name ? desc.name : "";
@@ -208,7 +208,7 @@ namespace rhi::Dx11 {
         return impl.pipelines.Allocate(std::move(rec));
     }
 
-    // ---- compute pipelines ----------------------------------------------------------------------------
+    // compute pipelines
     ComputePipelineHandle D3D11Device::CreateComputePipeline(const ComputePipelineDesc& desc) {
         DeviceImpl& impl = *m_impl;
         const char* name = desc.name ? desc.name : "";
@@ -242,7 +242,7 @@ namespace rhi::Dx11 {
         return impl.computePipelines.Allocate(std::move(rec));
     }
 
-    // ---- the internal fullscreen pipeline ----------------------------------------------------------------
+    // the internal fullscreen pipeline
     // Blits, mip generation and the depth resolve are all "draw a fullscreen triangle": one vertex
     // shader, three pixel shaders. Flat D3D11 registers (no spaces) because no layout is involved.
     static const char* InternalHlsl(const char* entry) {

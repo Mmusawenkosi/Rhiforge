@@ -15,7 +15,7 @@
 namespace rhi::Gl {
     GLCommandList::~GLCommandList() = default;
 
-    // -------------------------------------------------------------------------------------------- record
+    // record
     void GLCommandList::BeginRenderPass(const RenderPassDesc& d) { m_cmds.emplace_back(CmdBegin{d}); }
     void GLCommandList::EndRenderPass() { m_cmds.emplace_back(CmdEnd{}); }
     void GLCommandList::SetPipeline(PipelineHandle pipeline) { m_cmds.emplace_back(CmdPipeline{pipeline}); }
@@ -62,7 +62,7 @@ namespace rhi::Gl {
         m_cmds.emplace_back(CmdCopyTextureToBuf{src, dst, copy});
     }
     void GLCommandList::GenerateMipmaps(TextureHandle texture) { m_cmds.emplace_back(CmdMipmaps{texture}); }
-    // M0: queries — the timestamp is recorded into the stream like every other command and
+    // Queries — the timestamp is recorded into the stream like every other command and
     // becomes the GL query-counter call at its exact place at replay; statistics pools have no
     // GL equivalent (a raw caller is logged, validation refuses the pool's creation already).
     void GLCommandList::WriteTimestamp(QueryPoolHandle pool, uint32_t index) { m_cmds.emplace_back(CmdWriteTimestamp{pool, index}); }
@@ -70,7 +70,7 @@ namespace rhi::Gl {
         RHI_LOG_ERROR("OpenGL RHI: GL has no pipeline-statistics queries (pool {})", pool.value);
     }
     void GLCommandList::EndQuery(QueryPoolHandle, uint32_t) {} // logged at Begin already
-    // M0: the values stream into the ring now (GL is immediate-mode: this IS the upload); the
+    // The values stream into the ring now (GL is immediate-mode: this IS the upload); the
     // next draw binds the slot for the pipelines that declare the emulated TitanPush block.
     void GLCommandList::SetPushConstants(ShaderStage, std::span<const std::byte> data) {
         m_cmds.emplace_back(CmdPushConstants{std::vector<std::byte>(data.begin(), data.end())});
@@ -83,7 +83,7 @@ namespace rhi::Gl {
         m_cmds.emplace_back(CmdNativeFn{std::move(fn)}); // runs at its place in the stream at replay
     }
 
-    // -------------------------------------------------------------------------------------------- replay
+    // replay
     void GLCommandList::Replay() {
         for (const auto& cmd : m_cmds) {
             std::visit([this](const auto& c) {
@@ -113,14 +113,14 @@ namespace rhi::Gl {
                 else if constexpr (std::is_same_v<T, CmdWriteTimestamp>) DoWriteTimestamp(c);
                 else if constexpr (std::is_same_v<T, CmdPushConstants>) DoPushConstants(c);
                 else if constexpr (std::is_same_v<T, CmdMipmaps>) DoMipmaps(c);
-                else if constexpr (std::is_same_v<T, CmdDebug>) DoDebug(c); // Phase 6: KHR_debug when present
+                else if constexpr (std::is_same_v<T, CmdDebug>) DoDebug(c); // KHR_debug when present
                 else if constexpr (std::is_same_v<T, CmdNativeFn>) DoNative(c);
             }, cmd);
         }
         m_cmds.clear();
     }
 
-    // Phase 6: KHR_debug groups — apitrace / RenderDoc captures show the pass names. The hooks
+    // KHR_debug groups — apitrace / RenderDoc captures show the pass names. The hooks
     // are null on GLES 3.0 / WebGL2 without the extension: the commands stay no-ops there, so
     // the recorded stream is identical on every backend.
     void GLCommandList::DoDebug(const CmdDebug& c) {
@@ -180,12 +180,12 @@ namespace rhi::Gl {
         for (uint32_t set = 0; set < kMaxBindGroups; ++set) {
             if (m_applied[set].group) ApplyBindGroup(set, m_pipeRec->slots);
         }
-        // M0: the emulated TitanPush block binds at the reserved point when the pipeline reads it.
+        // The emulated TitanPush block binds at the reserved point when the pipeline reads it.
         if (m_pushActive && m_pipeRec->hasPushBlock)
             m_dev.State().BindUniformRange(kPushBindingGL, m_dev.PushRing(), m_pushOffset, 128);
     }
 
-    // ---- pass lifecycle ------------------------------------------------------------------------
+    // pass lifecycle
     void GLCommandList::DoBegin(const CmdBegin& c) {
         if (m_inPass) { RHI_LOG_ERROR("OpenGL RHI: BeginRenderPass inside a render pass"); return; }
         if (m_inCompute) { RHI_LOG_ERROR("OpenGL RHI: BeginRenderPass inside a compute pass"); return; }
@@ -210,7 +210,7 @@ namespace rhi::Gl {
         if (!defaultFramebuffer) fbo = m_dev.FboFor(colors, c.desc.depth.target);
         RHI_GL_CALL(glBindFramebuffer, GL_FRAMEBUFFER, fbo);
 
-        // M0 resolve: remember the pass's resolve targets, FBO and size for the DoEnd blit.
+        // Resolve: remember the pass's resolve targets, FBO and size for the DoEnd blit.
         m_passFbo = fbo;
         m_resolveColors.clear();
         m_resolveDepth = {};
@@ -268,7 +268,7 @@ namespace rhi::Gl {
         m_inPass = false;
         RHI_GL_CALL(glBindVertexArray, 0);
         m_dev.State().DisableScissor(); // a UI clip rect must not clip the resolve blit or later copies
-        // M0 MSAA resolve: blit the multisampled framebuffer into the single-sample resolve FBO
+        // MSAA resolve: blit the multisampled framebuffer into the single-sample resolve FBO
         // (GL resolves through glBlitFramebuffer; NEAREST is required when downsampling samples).
         if (!m_resolveColors.empty() || m_resolveDepth) {
             GLuint resolveFbo = m_dev.FboFor(m_resolveColors, m_resolveDepth);
@@ -288,7 +288,7 @@ namespace rhi::Gl {
         }
     }
 
-    // ---- state ----------------------------------------------------------------------------------
+    // state
     void GLCommandList::DoPipeline(const CmdPipeline& c) {
         if (!m_inPass) return;
         GLDevice::PipelineRec* pipe = m_dev.GetPipeline(c.pipeline);
@@ -328,7 +328,7 @@ namespace rhi::Gl {
         m_dev.State().SetStencilReference(c.reference);
     }
 
-    // ---- draws -----------------------------------------------------------------------------------
+    // draws
     void GLCommandList::DoDraw(const CmdDraw& c) {
         if (!m_inPass || !m_pipeRec) return;
         DrawCommon(c.instanceCount);
@@ -358,7 +358,7 @@ namespace rhi::Gl {
         }
     }
 
-    // ---- GPU-driven / indirect ---------------------------------------------------------------------
+    // GPU-driven / indirect
     void GLCommandList::DoDrawIndirect(const CmdDrawIndirect& c) {
         if (!m_inPass || !m_pipeRec) return;
         const GLDevice::BufferRec* args = m_dev.GetBuffer(c.args);
@@ -383,7 +383,7 @@ namespace rhi::Gl {
         RHI_GL_CALL(glBindBuffer, GL_DRAW_INDIRECT_BUFFER, 0);
     }
 
-    // ---- compute (GL 4.3+ / ES 3.1+) ---------------------------------------------------------------
+    // compute (GL 4.3+ / ES 3.1+)
     void GLCommandList::DoComputeBegin(const CmdComputeBegin& c) {
         (void)c;
         if (m_inPass) { RHI_LOG_ERROR("OpenGL RHI: BeginComputePass inside a render pass"); return; }
@@ -422,7 +422,7 @@ namespace rhi::Gl {
             RHI_LOG_ERROR("OpenGL RHI: compute dispatches need GL 4.3+ / ES 3.1+ (the driver did not expose the entry points)");
             return;
         }
-        // M0: the emulated TitanPush block binds at the reserved point when the pipeline reads it.
+        // The emulated TitanPush block binds at the reserved point when the pipeline reads it.
         if (m_pushActive && m_computeRec->hasPushBlock)
             m_dev.State().BindUniformRange(kPushBindingGL, m_dev.PushRing(), m_pushOffset, 128);
         // Re-apply the dynamic-offset groups (the SSBO / UBO slices move per dispatch).
@@ -456,7 +456,7 @@ namespace rhi::Gl {
         barrier(kComputeBarrierBits);
     }
 
-    // ---- copies / mips / native --------------------------------------------------------------------
+    // copies / mips / native
     void GLCommandList::DoCopyBuffer(const CmdCopyBuffer& c) {
         const GLDevice::BufferRec* src = m_dev.GetBuffer(c.src);
         const GLDevice::BufferRec* dst = m_dev.GetBuffer(c.dst);
@@ -500,7 +500,7 @@ namespace rhi::Gl {
             return;
         }
 
-        // M0 dimensions: `z` = base layer (array / cube) or depth position (volume); the slices
+        // Dimensions: `z` = base layer (array / cube) or depth position (volume); the slices
         // upload per-face for cubes and through glTexSubImage3D for arrays / volumes.
         const GLenum target = ToGlTarget(dst->desc.dimension);
         RHI_GL_CALL(glBindTexture, target, dst->texture);
@@ -529,7 +529,7 @@ namespace rhi::Gl {
         RHI_GL_CALL(glBindBuffer, GL_PIXEL_UNPACK_BUFFER, 0);
     }
 
-    // Phase 2/3: texture -> readback buffer through a GL_PIXEL_PACK_BUFFER (glGetTexImage writes
+    // Texture -> readback buffer through a GL_PIXEL_PACK_BUFFER (glGetTexImage writes
     // into the bound pack buffer, the classic PBO readback). The bytes are visible to
     // ReadBufferSync after the replay finishes; the fence in Submit (glFenceSync before the
     // unbind, waited on by the NEXT read of the same buffer) keeps the driver from stalling on a
@@ -561,7 +561,7 @@ namespace rhi::Gl {
                              static_cast<unsigned long long>(needed), static_cast<unsigned long long>(dst->size));
             return;
         }
-        // M0: layered textures (cube / array / volume) read back slice-by-slice through a one-off
+        // Layered textures (cube / array / volume) read back slice-by-slice through a one-off
         // framebuffer: glFramebufferTextureLayer attaches face i / layer i / z-slice i, glReadPixels
         // writes each slice at its pack offset (its last argument is an offset while a pack buffer
         // is bound). 2D keeps the whole-level path below.
@@ -648,7 +648,7 @@ namespace rhi::Gl {
         RHI_GL_CALL(glBindFramebuffer, GL_DRAW_FRAMEBUFFER, 0);
     }
 
-    // M0: the SCALED blit. glBlitFramebuffer is GL's native tool for exactly this: attach the
+    // The SCALED blit. glBlitFramebuffer is GL's native tool for exactly this: attach the
     // two textures to the read / draw framebuffer objects and blit the rects with a filter.
     // Like DoCopyTexTex the blit FBOs attach mip 0, so a mip-level blit is refused with a log
     // line (validation has already checked everything else). GL blit rects are bottom-origin:
@@ -694,7 +694,7 @@ namespace rhi::Gl {
         RHI_GL_CALL(glGenerateMipmap, GL_TEXTURE_2D);
     }
 
-    // M0: the point-write. The GL query object was created with the pool; the timestamp lands
+    // The point-write. The GL query object was created with the pool; the timestamp lands
     // at this exact place of the stream (what RenderDoc / apitrace captures then show).
     void GLCommandList::DoWriteTimestamp(const CmdWriteTimestamp& c) {
         const GLDevice::QueryPoolRec* pool = m_dev.GetQueryPool(c.pool);
@@ -702,7 +702,7 @@ namespace rhi::Gl {
         m_dev.QueryCounterFn()(pool->queries[c.index], GL_TIMESTAMP);
     }
 
-    // M0: the ring upload + the active flag (the draw binds the slot through the state cache).
+    // The ring upload + the active flag (the draw binds the slot through the state cache).
     void GLCommandList::DoPushConstants(const CmdPushConstants& c) {
         if (c.data.empty()) return;
         const GLuint ring = m_dev.PushRing();

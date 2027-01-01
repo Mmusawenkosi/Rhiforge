@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-#if defined(RHI_SLANG_WEBGPU_SHADERS)
 // WGSL generated from RHI/shaders/internal, one module per stage.
 #include "kInternalWgpuBlit_fs.hpp"
 #include "kInternalWgpuBlit_vs.hpp"
 #include "kInternalWgpuMip_fs.hpp"
 #include "kInternalWgpuMip_vs.hpp"
-#endif
+#include "kInternalWgpuDepthResolve_fs.hpp"
+#include "kInternalWgpuDepthResolve_vs.hpp"
+#include "RHI/Env.hpp"
 #include "RHI/Error.hpp"
 #include "RHI/webgpu/WgpuDevice.hpp"
 
@@ -13,18 +14,16 @@
     #include <emscripten.h>
 #elif defined(__ANDROID__)
     #include <android/native_window.h>
-#elif !defined(_WIN32) && !defined(RHI_WGPU_FAKE_TESTS) && !defined(__linux__)
-    // The fake-test build (TITAN_BUILD_WGPU_FAKE_TESTS) compiles the backend on any platform
-    // against the fake C API: no surface, no Dawn runtime — the platform branches below are
-    // only reachable with a real implementation, which never exists in that build.
+#elif !defined(_WIN32) && !defined(__linux__)
     // Linux is a real target now: wgpu-native presents through the window's Wayland or X11
     // surface (see CreateSurface below). macOS (metal layers) remains unwired.
-    #error "The WebGPU backend supports the browser (Emscripten), Windows, Android (Dawn), and Linux (wgpu-native). See docs/WEBGPU.md."
+    #error "The WebGPU backend supports the browser (Emscripten), Windows, Android (Dawn), and Linux (wgpu-native)."
 #endif
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <stdexcept>
@@ -42,7 +41,7 @@ namespace rhi::Wgpu {
     namespace {
         constexpr double kInitTimeoutMs = 20000.0;
 
-        // ---- Header-version shims (identical to the legacy renderer) --------------------------------
+        // Header-version shims (identical to the legacy renderer)
 #if defined(__EMSCRIPTEN__)
   #if defined(RHI_WGPU_CANVAS_SUFFIX_NAMES)
         using CanvasSource = WGPUSurfaceSourceCanvasHTMLSelector_Emscripten;
@@ -101,7 +100,7 @@ namespace rhi::Wgpu {
         return std::make_unique<WgpuDevice>(config, window);
     }
 
-    // ------------------------------------------------------------------------------------- setup
+    // setup
     WgpuDevice::WgpuDevice(const DeviceConfig& config, NativeWindow& window) : m_window(window), m_vsync(config.vsync) {
         m_instance.reset(wgpuCreateInstance(nullptr));
         if (!m_instance) throw rhi::Error(rhi::ErrorCode::DeviceCreationFailed, "WebGPU: wgpuCreateInstance failed");
@@ -110,6 +109,18 @@ namespace rhi::Wgpu {
         FillCaps();
         const GpuInfo info = GetGpuInfo();
         RHI_LOG_INFO("WebGPU adapter: {} | {} | {}", info.vendor.empty() ? "?" : info.vendor, info.driver.empty() ? "?" : info.driver, info.deviceName);
+        const WGPUBackendType backend = AdapterBackend();
+        RHI_LOG_INFO("WebGPU backend: {}", backend == WGPUBackendType_Vulkan ? "Vulkan" : backend == WGPUBackendType_D3D12 ? "D3D12"
+                     : backend == WGPUBackendType_D3D11 ? "D3D11" : backend == WGPUBackendType_Metal ? "Metal"
+                     : backend == WGPUBackendType_OpenGL || backend == WGPUBackendType_OpenGLES ? "OpenGL" : "not reported");
+    }
+
+    WGPUBackendType WgpuDevice::AdapterBackend() const {
+        WGPUAdapterInfo info = {};
+        if (wgpuAdapterGetInfo(m_adapter.get(), &info) != WGPUStatus_Success) return WGPUBackendType_Undefined;
+        const WGPUBackendType backend = info.backendType;
+        wgpuAdapterInfoFreeMembers(info);
+        return backend;
     }
 
     WgpuDevice::~WgpuDevice() {
@@ -245,6 +256,14 @@ namespace rhi::Wgpu {
         options.powerPreference = WGPUPowerPreference_HighPerformance;
 #if !defined(__EMSCRIPTEN__)
         options.compatibleSurface = m_surface.get();
+        // Diagnostics: TITAN_WGPU_BACKEND=vulkan|d3d12|opengl forces wgpu's backend.
+        if (const auto wanted = rhi::detail::EnvValue("TITAN_WGPU_BACKEND")) {
+            const std::string_view name = *wanted;
+            if (name == "vulkan") options.backendType = WGPUBackendType_Vulkan;
+            else if (name == "d3d12") options.backendType = WGPUBackendType_D3D12;
+            else if (name == "opengl") options.backendType = WGPUBackendType_OpenGL;
+            else RHI_LOG_WARN("WebGPU: unknown TITAN_WGPU_BACKEND '{}'", name);
+        }
 #endif
 
         WGPURequestAdapterCallbackInfo adapterCb = {};
@@ -271,14 +290,17 @@ namespace rhi::Wgpu {
         WGPUDeviceDescriptor deviceDesc = {};
         deviceDesc.label = View("TitanForge device");
         // No required limits: the renderer only uses what every WebGPU device has. The one
-        // OPTIONAL feature the M0 query pools want is requested when the adapter has it, so
+        // OPTIONAL feature the query pools want is requested when the adapter has it, so
         // caps.timestampQueries says yes only then (a browser without it keeps the feature off
         // and validation refuses the pool's creation with a message).
-        WGPUFeatureName timestampFeature = WGPUFeatureName_TimestampQuery;
-        if (wgpuAdapterHasFeature(m_adapter.get(), WGPUFeatureName_TimestampQuery)) {
-            deviceDesc.requiredFeatureCount = 1;
-            deviceDesc.requiredFeatures = &timestampFeature;
+        WGPUFeatureName features[3];
+        size_t featureCount = 0;
+        for (const WGPUFeatureName feature : {WGPUFeatureName_TimestampQuery, WGPUFeatureName_TextureCompressionBC,
+                                              WGPUFeatureName_TextureCompressionASTC}) {
+            if (wgpuAdapterHasFeature(m_adapter.get(), feature)) features[featureCount++] = feature;
         }
+        deviceDesc.requiredFeatureCount = featureCount;
+        deviceDesc.requiredFeatures = features;
 
         deviceDesc.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
         deviceDesc.deviceLostCallbackInfo.userdata1 = this;
@@ -319,7 +341,10 @@ namespace rhi::Wgpu {
         m_caps.maxColorAttachments = kMaxColorAttachments;
         m_caps.maxBindGroups = kMaxBindGroups; // the default-limit tier (Dawn defaults to 4 sets)
         m_caps.msaaMask = 1 | 4;                // 4x is guaranteed for the renderable formats
-        m_caps.depthResolve = true;             // Depth32Float, by a fullscreen pass (EnsureDepthResolvePipeline)
+        // Depth32Float, by a fullscreen pass (EnsureDepthResolvePipeline). Not on wgpu's GL backends, where a
+        // sampled multisampled texture reads as zero (gfx-rs/wgpu issue 11562).
+        const WGPUBackendType backend = AdapterBackend();
+        m_caps.depthResolve = backend != WGPUBackendType_OpenGL && backend != WGPUBackendType_OpenGLES;
         m_caps.copyRowPitchAlignment = 256;     // buffer -> texture copies
         m_caps.compute = true;
         m_caps.storageBuffers = true;
@@ -328,13 +353,15 @@ namespace rhi::Wgpu {
         m_caps.instancing = true;
         m_caps.anisotropy = true;               // only with Linear min/mag/mip: the validation layer enforces it
         m_caps.timestampQueries = wgpuDeviceHasFeature(m_device.get(), WGPUFeatureName_TimestampQuery);
+        m_caps.textureCompressionBC = wgpuDeviceHasFeature(m_device.get(), WGPUFeatureName_TextureCompressionBC);
+        m_caps.textureCompressionASTC = wgpuDeviceHasFeature(m_device.get(), WGPUFeatureName_TextureCompressionASTC);
         m_caps.pipelineStatistics = false; // no WebGPU equivalent
         m_caps.asyncReadback = true;       // mapAsync + Pump (ReadBufferAsync below)
         m_caps.indirectDraw = true;             // core WebGPU (drawIndirect / drawIndexedIndirect)
         // args.firstInstance inside an INDIRECT buffer needs the optional feature (the plain
         // DrawIndexed's firstInstance parameter is core and always available).
         m_caps.indirectFirstInstance = wgpuDeviceHasFeature(m_device.get(), WGPUFeatureName_IndirectFirstInstance);
-        // R1: native builds get the blocking readback (ReadBufferSync pumps the instance loop
+        // Native builds get the blocking readback (ReadBufferSync pumps the instance loop
         // until the staging map lands); the browser keeps the async-only road.
 #if defined(__EMSCRIPTEN__)
         m_caps.readback = false;                // the browser's page loop runs the callbacks
@@ -365,7 +392,7 @@ namespace rhi::Wgpu {
         return h;
     }
 
-    // R4: the WGPUTexture + its view ride out (imgui_impl_wgpu consumes the view as
+    // The WGPUTexture + its view ride out (imgui_impl_wgpu consumes the view as
     // ImTextureID).
     NativeTextureHandles WgpuDevice::GetTextureNative(TextureHandle texture) const {
         NativeTextureHandles out;
@@ -377,7 +404,7 @@ namespace rhi::Wgpu {
         return out;
     }
 
-    // ---------------------------------------------------------------------------------- resources
+    // resources
     void WgpuDevice::WriteBufferPadded(WGPUBuffer buffer, uint64_t offset, const std::byte* data, size_t size) {
         if (size == 0) return;
         const size_t rounded = (size + 3) & ~static_cast<size_t>(3); // queue writes must be a multiple of 4 bytes
@@ -406,7 +433,7 @@ namespace rhi::Wgpu {
         return m_buffers.Allocate(BufferRec{std::move(buffer), d.size, readback});
     }
 
-    // Phase 3 task 1: the internal downsample pipeline GenerateMipmaps renders each mip level
+    // Task 1: the internal downsample pipeline GenerateMipmaps renders each mip level
     // from the previous one. A fullscreen triangle (no vertex buffer) whose fragment shader
     // samples the source view with a LINEAR sampler — the GPU's bilinear filter IS the 2x2 box
     // average the CPU chain used, so the committed CPU chains and the GPU-generated ones match.
@@ -475,23 +502,7 @@ namespace rhi::Wgpu {
         // source view, min 1: dividing by the source size sampled only the top-left quarter of the level),
         // no half-texel guesswork (the sampler's ClampToEdge handles the last row/column).
         if (!m_mipModule) {
-#if defined(RHI_SLANG_WEBGPU_SHADERS)
             const char* kWgsl = reinterpret_cast<const char*>(kInternalWgpuMip_vs);
-#else
-            static const char* kWgsl =
-                "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n"
-                "    var p = array<vec2f, 3>(vec2f(-1.0, -3.0), vec2f(3.0, 1.0), vec2f(-1.0, 1.0));\n"
-                "    return vec4f(p[i], 0.0, 1.0);\n"
-                "}\n"
-                "@group(0) @binding(0) var src: texture_2d<f32>;\n"
-                "@group(0) @binding(1) var lin: sampler;\n"
-                "@fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {\n"
-                "    let srcSize = textureDimensions(src);\n"
-                "    let dst = vec2f(max(srcSize / vec2u(2u, 2u), vec2u(1u, 1u)));\n"
-                "    let uv = pos.xy / dst;\n"
-                "    return textureSample(src, lin, uv);\n"
-                "}\n";
-#endif
             WGPUShaderSourceWGSL source = {};
             source.chain.sType = WGPUSType_ShaderSourceWGSL;
             source.code = View(kWgsl);
@@ -500,14 +511,12 @@ namespace rhi::Wgpu {
             moduleDesc.label = View("titan.mip.wgsl");
             m_mipModule.reset(wgpuDeviceCreateShaderModule(m_device.get(), &moduleDesc));
             if (!m_mipModule) return false;
-#if defined(RHI_SLANG_WEBGPU_SHADERS)
             source.code = View(reinterpret_cast<const char*>(kInternalWgpuMip_fs)); // slangc writes one module per stage
             m_mipFragmentModule.reset(wgpuDeviceCreateShaderModule(m_device.get(), &moduleDesc));
             if (!m_mipFragmentModule) {
                 m_mipModule.reset(nullptr); // try both again next time
                 return false;
             }
-#endif
         }
 
         // The per-format pipeline: the colour-target format must equal the texture's format.
@@ -540,6 +549,7 @@ namespace rhi::Wgpu {
         pipeDesc.fragment = &fragment;
         pipeDesc.primitive.topology = WGPUPrimitiveTopology_TriangleList;
         pipeDesc.multisample.count = 1;
+        pipeDesc.multisample.mask = 0xFFFFFFFF; // zero-initialised would write no samples
         m_mipPipelines[index].reset(wgpuDeviceCreateRenderPipeline(m_device.get(), &pipeDesc));
         return static_cast<bool>(m_mipPipelines[index]);
     }
@@ -550,7 +560,7 @@ namespace rhi::Wgpu {
             WGPUBindGroupLayoutEntry entry = {};
             entry.binding = 0;
             entry.visibility = WGPUShaderStage_Fragment;
-            entry.texture.sampleType = WGPUTextureSampleType_Depth;
+            entry.texture.sampleType = WGPUTextureSampleType_Depth; // matches the Slang texture type
             entry.texture.viewDimension = WGPUTextureViewDimension_2D;
             entry.texture.multisampled = true;
             WGPUBindGroupLayoutDescriptor layoutDesc = {};
@@ -561,15 +571,7 @@ namespace rhi::Wgpu {
             if (!m_depthResolveLayout) return false;
         }
         if (!m_depthResolveModule) {
-            static const char* kWgsl =
-                "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {\n"
-                "    var p = array<vec2f, 3>(vec2f(-1.0, -3.0), vec2f(3.0, 1.0), vec2f(-1.0, 1.0));\n"
-                "    return vec4f(p[i], 0.0, 1.0);\n"
-                "}\n"
-                "@group(0) @binding(0) var src: texture_depth_multisampled_2d;\n"
-                "@fragment fn fs(@builtin(position) pos: vec4f) -> @builtin(frag_depth) f32 {\n"
-                "    return textureLoad(src, vec2i(pos.xy), 0);\n"
-                "}\n";
+            const char* kWgsl = reinterpret_cast<const char*>(kInternalWgpuDepthResolve_vs);
             WGPUShaderSourceWGSL source = {};
             source.chain.sType = WGPUSType_ShaderSourceWGSL;
             source.code = View(kWgsl);
@@ -578,6 +580,12 @@ namespace rhi::Wgpu {
             moduleDesc.label = View("titan.depthResolve.wgsl");
             m_depthResolveModule.reset(wgpuDeviceCreateShaderModule(m_device.get(), &moduleDesc));
             if (!m_depthResolveModule) return false;
+            source.code = View(reinterpret_cast<const char*>(kInternalWgpuDepthResolve_fs));
+            m_depthResolveFragmentModule.reset(wgpuDeviceCreateShaderModule(m_device.get(), &moduleDesc));
+            if (!m_depthResolveFragmentModule) {
+                m_depthResolveModule.reset(nullptr); // try both again next time
+                return false;
+            }
         }
         WGPUPipelineLayoutDescriptor plDesc = {};
         plDesc.label = View("titan.depthResolve.layout");
@@ -592,7 +600,7 @@ namespace rhi::Wgpu {
         depthState.depthWriteEnabled = WGPUOptionalBool_True;
         depthState.depthCompare = WGPUCompareFunction_Always;
         WGPUFragmentState fragment = {};
-        fragment.module = m_depthResolveModule.get();
+        fragment.module = m_depthResolveFragmentModule.get();
         fragment.entryPoint = View("fs");
         fragment.targetCount = 0; // depth only
         WGPURenderPipelineDescriptor pipeDesc = {};
@@ -604,11 +612,12 @@ namespace rhi::Wgpu {
         pipeDesc.depthStencil = &depthState;
         pipeDesc.primitive.topology = WGPUPrimitiveTopology_TriangleList;
         pipeDesc.multisample.count = 1;
+        pipeDesc.multisample.mask = 0xFFFFFFFF; // zero-initialised would write no samples
         m_depthResolvePipeline.reset(wgpuDeviceCreateRenderPipeline(m_device.get(), &pipeDesc));
         return static_cast<bool>(m_depthResolvePipeline);
     }
 
-    // M0: the internal scaled-blit machinery. Same per-format pattern as the mip pipeline, plus
+    // The internal scaled-blit machinery. Same per-format pattern as the mip pipeline, plus
     // the 32-byte params uniform in a dynamic-offset ring and the two filter samplers: that is
     // what turns "sample one level into the next" into "blit any rect into any rect, scaled".
     bool WgpuDevice::EnsureBlitPipeline(Format format) {
@@ -676,27 +685,7 @@ namespace rhi::Wgpu {
         // params: dst (NDC scale/offset) places it on the destination rect, src (UV scale/offset)
         // picks the source rect. t is the top-left-origin fullscreen coordinate (NDC y is up).
         if (!m_blitModule) {
-#if defined(RHI_SLANG_WEBGPU_SHADERS)
             const char* kWgsl = reinterpret_cast<const char*>(kInternalWgpuBlit_vs);
-#else
-            static const char* kWgsl =
-                "struct BlitParams { dst: vec4f, src: vec4f, }; // xy = scale, zw = offset\n"
-                "@group(0) @binding(0) var<uniform> params: BlitParams;\n"
-                "@group(0) @binding(1) var srcTex: texture_2d<f32>;\n"
-                "@group(0) @binding(2) var filt: sampler;\n"
-                "struct VSOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, };\n"
-                "@vertex fn vs(@builtin(vertex_index) i: u32) -> VSOut {\n"
-                "    var p = array<vec2f, 3>(vec2f(-1.0, -3.0), vec2f(3.0, 1.0), vec2f(-1.0, 1.0));\n"
-                "    var out: VSOut;\n"
-                "    out.pos = vec4f(p[i] * params.dst.xy + params.dst.zw, 0.0, 1.0);\n"
-                "    let t = vec2f((p[i].x + 1.0) * 0.5, (1.0 - p[i].y) * 0.5);\n"
-                "    out.uv = t * params.src.xy + params.src.zw;\n"
-                "    return out;\n"
-                "}\n"
-                "@fragment fn fs(in: VSOut) -> @location(0) vec4f {\n"
-                "    return textureSample(srcTex, filt, in.uv);\n"
-                "}\n";
-#endif
             WGPUShaderSourceWGSL source = {};
             source.chain.sType = WGPUSType_ShaderSourceWGSL;
             source.code = View(kWgsl);
@@ -705,14 +694,12 @@ namespace rhi::Wgpu {
             moduleDesc.label = View("titan.blit.wgsl");
             m_blitModule.reset(wgpuDeviceCreateShaderModule(m_device.get(), &moduleDesc));
             if (!m_blitModule) return false;
-#if defined(RHI_SLANG_WEBGPU_SHADERS)
             source.code = View(reinterpret_cast<const char*>(kInternalWgpuBlit_fs)); // slangc writes one module per stage
             m_blitFragmentModule.reset(wgpuDeviceCreateShaderModule(m_device.get(), &moduleDesc));
             if (!m_blitFragmentModule) {
                 m_blitModule.reset(nullptr); // try both again next time
                 return false;
             }
-#endif
         }
 
         // The per-format pipeline (the colour target must equal the blitted format), no blend:
@@ -745,6 +732,7 @@ namespace rhi::Wgpu {
         pipeDesc.fragment = &fragment;
         pipeDesc.primitive.topology = WGPUPrimitiveTopology_TriangleList;
         pipeDesc.multisample.count = 1;
+        pipeDesc.multisample.mask = 0xFFFFFFFF; // zero-initialised would write no samples
         m_blitPipelines[index].reset(wgpuDeviceCreateRenderPipeline(m_device.get(), &pipeDesc));
         return static_cast<bool>(m_blitPipelines[index]);
     }
@@ -758,7 +746,7 @@ namespace rhi::Wgpu {
         return offset;
     }
 
-    // ---- M0: query pools (timestamps) + the async readback road -------------------------------------
+    // Query pools (timestamps) + the async readback road
     QueryPoolHandle WgpuDevice::CreateQueryPool(const QueryPoolDesc& d) {
         if (d.kind == QueryKind::PipelineStatistics) {
             RHI_LOG_ERROR("WebGPU RHI: WebGPU has no pipeline-statistics queries (caps.pipelineStatistics is false)");
@@ -839,7 +827,7 @@ namespace rhi::Wgpu {
         }
     }
 
-    // R1: the blocking read for native builds (Dawn / wgpu-native). Copies the source buffer
+    // The blocking read for native builds (Dawn / wgpu-native). Copies the source buffer
     // into a MapRead staging buffer, then pumps the instance event loop until the mapAsync
     // callback lands - the same cooperative wait ResolveQueryPool uses. The browser build
     // keeps the async road (ReadBufferAsync + Pump): caps.readback stays false there.
@@ -963,7 +951,7 @@ namespace rhi::Wgpu {
     }
 
     void WgpuDevice::UploadTexture(WGPUTexture texture, const TextureDesc& desc, std::span<const std::byte> data) {
-        const uint32_t bpp = FormatBytes(desc.format);
+        const uint32_t blockW = FormatBlockWidth(desc.format), blockH = FormatBlockHeight(desc.format);
         const uint8_t* src = reinterpret_cast<const uint8_t*>(data.data());
         // The CPU mip chain (box downsample) is a 2D-only path; layered textures upload level 0
         // of every slice in one copy (the extent covers the layer / depth count).
@@ -987,21 +975,23 @@ namespace rhi::Wgpu {
             // zero-initialised — black objects whose textures have a width that is not a multiple
             // of 64 (RGBA8). Rows are therefore repacked into a padded staging buffer first; the
             // CPU mip chain keeps using the tight data.
-            const size_t rowBytes = size_t(sourceWidth) * bpp;
+            const size_t rowBytes = size_t(FormatRowPitch(desc.format, sourceWidth));
+            const uint32_t rows = (sourceHeight + blockH - 1) / blockH;
+            const uint32_t layers = desc.dimension == TextureViewDimension::D3 ? desc.depth : slices;
             const size_t paddedRow = (rowBytes + 255) & ~size_t(255);
             dataLayout.bytesPerRow = paddedRow;
-            dataLayout.rowsPerImage = sourceHeight;
-            // M0: one copy covers every slice - array layers for 2D arrays / cubes, the depth
+            dataLayout.rowsPerImage = rows;
+            // One copy covers every slice - array layers for 2D arrays / cubes, the depth
             // extent for volumes (data covers all slices, as the descriptor contract says).
-            const WGPUExtent3D extent = {sourceWidth, sourceHeight, desc.dimension == TextureViewDimension::D3 ? desc.depth : slices};
+            const WGPUExtent3D extent = {(sourceWidth + blockW - 1) / blockW * blockW, rows * blockH, layers};
             const void* uploadData = src;
             if (paddedRow != rowBytes) {
-                padded.assign(paddedRow * sourceHeight, 0);
-                for (uint32_t r = 0; r < sourceHeight; ++r)
+                padded.assign(paddedRow * rows * layers, 0);
+                for (uint32_t r = 0; r < rows * layers; ++r)
                     std::memcpy(padded.data() + r * paddedRow, src + r * rowBytes, rowBytes);
                 uploadData = padded.data();
             }
-            wgpuQueueWriteTexture(m_queue.get(), &destination, uploadData, paddedRow * sourceHeight, &dataLayout, &extent);
+            wgpuQueueWriteTexture(m_queue.get(), &destination, uploadData, paddedRow * rows * layers, &dataLayout, &extent);
 
             if (level + 1 < levels) {
                 const uint32_t destWidth = std::max(1u, sourceWidth / 2), destHeight = std::max(1u, sourceHeight / 2);
@@ -1019,20 +1009,20 @@ namespace rhi::Wgpu {
         WGPUTextureDescriptor desc = {};
         desc.label = View(d.name ? d.name : "");
         desc.usage = ToWgpu(d.usage) | (initial.empty() ? 0 : WGPUTextureUsage_CopyDst);
-        // Phase 3 task 1: GenerateMipmaps renders each level from the previous one, so a
+        // Task 1: GenerateMipmaps renders each level from the previous one, so a
         // texture with a mip chain needs RenderAttachment even when the caller only samples it
         // (the caller cannot know the backend's mipmap mechanism — this is the backend adding
         // the usage IT needs itself, like the header documents).
         if (d.mipLevels > 1 && IsRgba8(d.format)) desc.usage |= WGPUTextureUsage_RenderAttachment;
         // A multisampled depth buffer is resolved by sampling it (EnsureDepthResolvePipeline).
         if (d.samples > 1 && Any(d.usage & TextureUsage::DepthStencil)) desc.usage |= WGPUTextureUsage_TextureBinding;
-        // M0 blit: the internal scaled blit samples the source and renders into the
+        // Blit: the internal scaled blit samples the source and renders into the
         // destination, so textures that might blit get the two usages the mechanism needs
         // (the caller cannot know this backend's blit is a render — the mip line above is
         // the same pattern).
         if (IsRgba8(d.format) && Any(d.usage & (TextureUsage::CopySrc | TextureUsage::CopyDst)))
             desc.usage |= WGPUTextureUsage_TextureBinding | WGPUTextureUsage_RenderAttachment;
-        // M0 dimensions: volumes are 3D textures; 2D arrays and cubes are layered 2D textures
+        // Dimensions: volumes are 3D textures; 2D arrays and cubes are layered 2D textures
         // (WebGPU cubes are a VIEW dimension over a 6-layer 2D texture).
         const uint32_t slices = TextureSlices(d);
         desc.dimension = d.dimension == TextureViewDimension::D3 ? WGPUTextureDimension_3D : WGPUTextureDimension_2D;
@@ -1061,7 +1051,7 @@ namespace rhi::Wgpu {
             if (!view) return {};
         }
         if (!initial.empty()) {
-            if (initial.size() != static_cast<size_t>(d.width) * d.height * FormatBytes(d.format) * slices) {
+            if (initial.size() != FormatBytesForExtent(d.format, d.width, d.height) * (d.dimension == TextureViewDimension::D3 ? d.depth : slices)) {
                 RHI_LOG_ERROR("WebGPU RHI: initial data of texture '{}' has the wrong size", d.name ? d.name : "");
                 return {};
             }
@@ -1143,7 +1133,7 @@ namespace rhi::Wgpu {
                     } else {
                         e.texture.sampleType = WGPUTextureSampleType_Float;
                     }
-                    e.texture.viewDimension = ToWgpu(b.viewDimension); // M0: cube / array / 3D sampling
+                    e.texture.viewDimension = ToWgpu(b.viewDimension); // Cube / array / 3D sampling
                     break;
                 case BindingType::StorageTexture:
                     e.storageTexture.access = WGPUStorageTextureAccess_WriteOnly; // the portable subset
@@ -1171,7 +1161,7 @@ namespace rhi::Wgpu {
             if (!rec) return {};
             layouts.push_back(rec->layout.get());
         }
-        // M0 push constants: one RESERVED group appended after the user's sets (the WGSL
+        // Push constants: one RESERVED group appended after the user's sets (the WGSL
         // convention names the block TitanPush at exactly that group), served by the shared
         // dynamic-offset ring.
         bool hasPush = !d.pushConstants.empty();
@@ -1192,7 +1182,7 @@ namespace rhi::Wgpu {
         return m_pipelineLayouts.Allocate(std::move(rec));
     }
 
-    // M0: the shared push-constant bindings — one bind layout (uniform, dynamic offset, every
+    // The shared push-constant bindings — one bind layout (uniform, dynamic offset, every
     // stage) and one bind group wrapping the internal 256-byte-slot ring the blit params also
     // use. The command list rebinds the group with the slot's offset whenever SetPushConstants
     // changed the values (queue-ordered writes: the bytes land before the submit that uses them).
@@ -1373,7 +1363,7 @@ namespace rhi::Wgpu {
             depth.depthCompare = ToWgpu(d.depthStencil.depthCompare);
             depth.stencilReadMask = d.depthStencil.stencilReadMask;
             depth.stencilWriteMask = d.depthStencil.stencilWriteMask;
-            if (d.depthStencil.stencilTest) { // M0: front and back test state (the reference is set on the pass encoder)
+            if (d.depthStencil.stencilTest) { // Front and back test state (the reference is set on the pass encoder)
                 depth.stencilFront = ToWgpu(d.depthStencil.stencilFront);
                 depth.stencilBack = ToWgpu(d.depthStencil.stencilBack);
             }
@@ -1423,7 +1413,7 @@ namespace rhi::Wgpu {
         return m_computePipelines.Allocate(ComputePipelineRec{std::move(pipeline), d.layout});
     }
 
-    // ------------------------------------------------------------------------------------- writes
+    // writes
     void WgpuDevice::WriteBuffer(BufferHandle h, uint64_t offset, std::span<const std::byte> data) {
         const BufferRec* b = m_buffers.Get(h);
         if (!b) return; // the validation layer reports it
@@ -1432,9 +1422,47 @@ namespace rhi::Wgpu {
 
     void WgpuDevice::WriteTexture(TextureHandle h, std::span<const std::byte> data) {
         const TextureRec* t = m_textures.Get(h);
-        if (!t || data.size() != static_cast<size_t>(t->desc.width) * t->desc.height * FormatBytes(t->desc.format)) return;
+        if (!t || data.size() != FormatBytesForExtent(t->desc.format, t->desc.width, t->desc.height)
+                      * (t->desc.dimension == TextureViewDimension::D3 ? t->desc.depth : TextureSlices(t->desc))) return;
         UploadTexture(t->texture.get(), t->desc, data); // mip 0 and, for RGBA8, the chain, so mips never go stale
         if (t->desc.mipLevels > 1 && IsRgba8(t->desc.format) && !Any(t->desc.usage & TextureUsage::RenderTarget)) t->cpuMipChain = true;
+    }
+
+    void WgpuDevice::WriteTextureMip(TextureHandle h, uint32_t mip, std::span<const std::byte> data) {
+        const TextureRec* t = m_textures.Get(h);
+        if (!t || t->external || m_deviceLost) return;
+        const TextureDesc& d = t->desc;
+        if (d.dimension != TextureViewDimension::D2 || d.samples > 1) {
+            RHI_LOG_ERROR("WebGPU RHI: WriteTextureMip supports single-sampled 2D textures only ('{}')", d.name ? d.name : "");
+            return;
+        }
+        if (mip >= d.mipLevels) {
+            RHI_LOG_ERROR("WebGPU RHI: WriteTextureMip level {} of a {}-level texture", mip, d.mipLevels);
+            return;
+        }
+        const uint32_t width = std::max(1u, d.width >> mip);
+        const uint32_t height = std::max(1u, d.height >> mip);
+        const uint64_t expected = FormatBytesForExtent(d.format, width, height);
+        if (data.size() != expected) {
+            RHI_LOG_ERROR("WebGPU RHI: WriteTextureMip level {} needs {} bytes, got {}", mip, expected, data.size());
+            return;
+        }
+        // Rows are rows of blocks for compressed formats; the copy extent must cover whole blocks.
+        const uint32_t blockW = FormatBlockWidth(d.format), blockH = FormatBlockHeight(d.format);
+        const uint32_t rows = (height + blockH - 1) / blockH;
+        const size_t rowBytes = size_t(FormatRowPitch(d.format, width));
+
+        WGPUTexelCopyTextureInfo destination = {};
+        destination.texture = t->texture.get();
+        destination.mipLevel = mip;
+        destination.aspect = WGPUTextureAspect_All;
+        WGPUTexelCopyBufferLayout layout = {};
+        layout.bytesPerRow = static_cast<uint32_t>(rowBytes);
+        layout.rowsPerImage = rows;
+        const WGPUExtent3D extent = {(width + blockW - 1) / blockW * blockW, rows * blockH, 1};
+        // Queue writes, unlike buffer-to-texture copies, need no 256-byte row alignment.
+        wgpuQueueWriteTexture(m_queue.get(), &destination, data.data(), data.size(), &layout, &extent);
+        if (mip == 0) t->cpuMipChain = false; // a later GenerateMipmaps must rebuild from the new level 0
     }
 
     DeviceStats WgpuDevice::GetStats() const {
@@ -1461,7 +1489,7 @@ namespace rhi::Wgpu {
         return s;
     }
 
-    // ---- Phase 4: loss / leak diagnostics ---------------------------------------------------------
+    // Loss / leak diagnostics
     void WgpuDevice::InjectDeviceLossForTesting() {
         if (!m_deviceLost) RHI_LOG_ERROR("WebGPU RHI: device lost (injected for testing); frames are skipped until the renderer is rebuilt");
         m_deviceLost = true;
@@ -1483,7 +1511,7 @@ namespace rhi::Wgpu {
         return out;
     }
 
-    // --------------------------------------------------------------------------------- work / frames
+    // work / frames
     std::unique_ptr<ICommandList> WgpuDevice::CreateCommandList() { return std::make_unique<WgpuCommandList>(*this); }
 
     std::unique_ptr<ISwapchain> WgpuDevice::CreateSwapchain(NativeWindow* window, const SwapchainDesc& desc) {

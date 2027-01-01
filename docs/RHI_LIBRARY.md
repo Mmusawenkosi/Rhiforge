@@ -1,8 +1,7 @@
 # RhiForge
 
 A render hardware interface for C++20: **one API over Vulkan, Direct3D 12, Direct3D 11, OpenGL / OpenGL ES, WebGL 1 and WebGPU.**
-Apache-2.0. It originated in the TitanForge engine and is being separated into a standalone library
-(status: `docs/RHIFORGE.md`).
+Apache-2.0.
 
 ```cpp
 #include <RHI/Device.hpp>
@@ -12,7 +11,7 @@ config.enableValidation = true;                       // misuse is reported, not
 auto device = rhi::CreateDevice(rhi::GraphicsAPI::Vulkan, config, window);   // throws rhi::Error if it cannot
 ```
 
-A complete, runnable version that needs no window and no GPU is `examples/hello_rhi.cpp`.
+A complete example with a window is in `examples/win32_triangle`.
 
 ## Build
 
@@ -49,8 +48,7 @@ The directory holding the sources must be called `RHI` (the headers are included
 Error policy: creating a device / swapchain / surface throws. Everything on the hot path (buffers, textures, pipelines,
 recording, submitting) does **not** throw for ordinary bad input - it returns an invalid handle and the validation layer says why.
 
-## What is checked on every change
+## Checks
 
-* `tools/check_rhi_boundary.py` - the library must not depend on the engine (no engine includes, no `Titan` identifiers, no new `TITAN_*` macros).
-* `tools/check_rhi_public_headers.py` - every public header compiles on its own and leaks no graphics-API, platform or backend header.
-* The unit tests, which run with no GPU, no window system and no engine.
+* `tools/check_rhi_public_headers.py`: every public header compiles on its own and leaks no backend or platform header.
+* The unit tests, which need no GPU and no window system.

@@ -1,4 +1,4 @@
-# Roadmap 2.1 - 2.3: VulkanBackendTests and the testbed golden images on lavapipe (Mesa's CPU Vulkan driver) with validation and
+# VulkanTests and the testbed golden images on lavapipe (Mesa's CPU Vulkan driver) with validation and
 # synchronization validation. Needs the Vulkan SDK (validation layer) and, from mesa-dist-win
 # 26.3.2 (an unofficial Mesa build), mesa3d-26.3.2-release-msvc.7z extracted with 7-Zip.
 #
@@ -33,7 +33,7 @@ function Find-Exe([string]$Name, [string]$Hint) {
     Write-Host "Running $($found.FullName) (built $($found.LastWriteTime))"
     return $found.FullName
 }
-$tests = Find-Exe "VulkanBackendTests.exe" "Build the project first."
+$tests = Find-Exe "VulkanTests.exe" "Build the project first."
 $testbed = Find-Exe "testbed.exe" "Configure with -DRHIFORGE_BUILD_TESTBED=ON and build."
 
 $problems = @()
@@ -65,8 +65,8 @@ try {
     $env:TITAN_EXPECT_DEVICE = "llvmpipe"   # the programs fail on any other device
 
     $unit = Invoke-Logged $tests @() "lavapipe-vulkan-tests.log"
-    if ($unit.Code -ne 0) { $problems += "VulkanBackendTests failed (exit code $($unit.Code))" }
-    $problems += @(Test-Run $unit "VulkanBackendTests")
+    if ($unit.Code -ne 0) { $problems += "VulkanTests failed (exit code $($unit.Code))" }
+    $problems += @(Test-Run $unit "VulkanTests")
 
     $golden = Invoke-Logged $testbed @("--test", "all", "--backend", "vulkan", "--out", (Join-Path $BuildDir "lavapipe-golden")) "lavapipe-golden.log"
     if ($golden.Code -ne 0) { $problems += "golden images failed: see $(Join-Path $BuildDir 'lavapipe-golden')" }

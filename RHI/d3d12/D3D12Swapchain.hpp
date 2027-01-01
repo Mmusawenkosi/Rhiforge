@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// Phase 4: the D3D12 ISwapchain (Windows-only implementation; see D3D12Device.hpp for the scope
+// The D3D12 ISwapchain (Windows-only implementation; see D3D12Device.hpp for the scope
 // notes). FLIP_DISCARD, 3 buffers, B8G8R8A8_UNORM — the as-is color regime (IsSrgbEncoded() is
 // false, matching GL and WebGPU). Vsync: SyncInterval 1; vsync off = SyncInterval 0 with
 // DXGI_PRESENT_ALLOW_TEARING when the factory allows tearing — "disable vsync if the device

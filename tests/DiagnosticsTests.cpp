@@ -1,8 +1,5 @@
-// Phases 4-6: robustness, performance and diagnostics — everything testable without a GPU.
-// Phase 4: device loss (fault injection), the shutdown leak report, frames-in-flight deletion.
-// Phase 5: per-frame counters (GL skip counters live in GLBackendTests' fake; the device stats
-//          contract itself is checked here), staging-ring cursor math.
-// Phase 6: command-trace grammar (the frame dump format), recent-frame traces.
+// SPDX-License-Identifier: Apache-2.0
+// Device loss, leak reporting, deferred deletion, command traces and frame stats (no GPU needed).
 #include "RHI/Device.hpp"
 
 #include "RHI/CommandStream.hpp"
@@ -22,8 +19,8 @@ namespace {
     };
 }
 
-// ---- Phase 4: fault injection -----------------------------------------------------------------------
-TEST(Phase45, InjectedDeviceLossSkipsFramesWithoutCrashing) {
+// Fault injection
+TEST(Diagnostics, InjectedDeviceLossSkipsFramesWithoutCrashing) {
     Rig rig;
     auto cmd = rig.null->CreateCommandList();
     cmd->BeginRenderPass(RenderPassDesc{});
@@ -33,7 +30,7 @@ TEST(Phase45, InjectedDeviceLossSkipsFramesWithoutCrashing) {
     rig.null->Submit(*cmd);
     ASSERT_FALSE(rig.null->Submitted().empty());
 
-    rig.null->InjectDeviceLossForTesting(); // the fault-injection hook (Phase 4 task 1)
+    rig.null->InjectDeviceLossForTesting(); // the fault-injection hook
     EXPECT_TRUE(rig.null->IsDeviceLost());
     auto cmd2 = rig.null->CreateCommandList();
     cmd2->BeginRenderPass(RenderPassDesc{});
@@ -47,7 +44,7 @@ TEST(Phase45, InjectedDeviceLossSkipsFramesWithoutCrashing) {
     EXPECT_FALSE(swapchain->Acquire().has_value());
 }
 
-TEST(Phase45, LeakReportListsLiveResourcesAndClearsOnDestroy) {
+TEST(Diagnostics, LeakReportListsLiveResourcesAndClearsOnDestroy) {
     Rig rig;
     BufferDesc b; b.size = 256; b.usage = BufferUsage::Uniform; b.name = "ring.ubo";
     TextureDesc t; t.width = 64; t.height = 64; t.usage = TextureUsage::Sampled; t.name = "atlas";
@@ -63,7 +60,7 @@ TEST(Phase45, LeakReportListsLiveResourcesAndClearsOnDestroy) {
     EXPECT_TRUE(rig.null->DescribeLiveResources().empty()); // clean shutdown: no report
 }
 
-TEST(Phase45, DeferredDeletionTiesToFramesInFlight) {
+TEST(Diagnostics, DeferredDeletionTiesToFramesInFlight) {
     Rig rig; // framesInFlight = 2 (the Null default, same as the Vulkan backend)
     BufferDesc d; d.size = 16; d.usage = BufferUsage::Uniform;
     BufferHandle h = rig.null->CreateBuffer(d);
@@ -76,8 +73,8 @@ TEST(Phase45, DeferredDeletionTiesToFramesInFlight) {
     EXPECT_EQ(rig.null->LiveGpuObjects(), before - 1); // two frames later: released
 }
 
-// ---- Phase 6: traces ---------------------------------------------------------------------------------
-TEST(Phase45, TraceGrammarIsOneLinePerCommand) {
+// Traces
+TEST(Diagnostics, TraceGrammarIsOneLinePerCommand) {
     Rig rig;
     auto cmd = rig.null->CreateCommandList();
     RenderPassDesc pass; pass.name = "Forward";
@@ -99,7 +96,7 @@ TEST(Phase45, TraceGrammarIsOneLinePerCommand) {
     EXPECT_EQ(trace.back(), "EndRenderPass");
 }
 
-TEST(Phase45, ValidationForwardsLossAndTraceApi) {
+TEST(Diagnostics, ValidationForwardsLossAndTraceApi) {
     auto null = std::make_unique<Null::NullDevice>();
     Null::NullDevice* inner = null.get();
     ValidationDevice validation(std::move(null));
@@ -109,8 +106,8 @@ TEST(Phase45, ValidationForwardsLossAndTraceApi) {
     EXPECT_TRUE(validation.RecentFrameTraces().empty()); // forwarded, empty without submits
 }
 
-// ---- Phase 5: the stats contract ----------------------------------------------------------------------
-TEST(Phase45, StatsReportResourceCountsAndFrameIndex) {
+// The stats contract
+TEST(Diagnostics, StatsReportResourceCountsAndFrameIndex) {
     Rig rig;
     BufferDesc b; b.size = 128; b.usage = BufferUsage::Uniform;
     rig.null->CreateBuffer(b);

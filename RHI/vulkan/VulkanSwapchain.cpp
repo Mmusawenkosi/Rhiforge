@@ -188,7 +188,7 @@ namespace rhi::VK {
         return FindSupportedFormat({vk::Format::eD32Sfloat, vk::Format::eD32SfloatS8Uint, vk::Format::eD24UnormS8Uint}, vk::ImageTiling::eOptimal, vk::FormatFeatureFlagBits::eDepthStencilAttachment);
     }
 
-    // Phase 3: the pick itself is the pure PickSwapchainColorFormat (VkSyncLogic, unit-tested):
+    // The pick itself is the pure PickSwapchainColorFormat (VkSyncLogic, unit-tested):
     // HDR10 ST2084 formats first when requested and offered, then the classic SRGB order.
     vk::SurfaceFormatKHR VulkanSwapchain::ChooseSwapSurfaceFormat(const std::vector<vk::SurfaceFormatKHR>& available) const {
         return rhi::Vk::PickSwapchainColorFormat(available, m_hdr10, m_preferred);

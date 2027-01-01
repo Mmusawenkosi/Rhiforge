@@ -23,7 +23,7 @@
 #   * Tests   - external/googletest, or a network FetchContent fallback.
 cmake_minimum_required(VERSION 3.20)
 
-# ---- project (the version's single source of truth is RHI/Version.hpp) --------------------------------------------
+# project (the version's single source of truth is RHI/Version.hpp)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/RHI/Version.hpp" _rhiforge_version_lines
      REGEX "^#define RHI_VERSION_(MAJOR|MINOR|PATCH) ")
 foreach(_line IN LISTS _rhiforge_version_lines)
@@ -42,16 +42,17 @@ project(Rhiforge
 
 include(FetchContent)
 
-# ---- options -------------------------------------------------------------------------------------------------------
+# options
 option(RHIFORGE_BUILD_SHARED   "Build a shared library (DLL / .so) instead of a static one" OFF)
 option(RHIFORGE_BUILD_TESTS    "Build the unit tests (GoogleTest from external/, or FetchContent)" ON)
-option(RHIFORGE_BUILD_EXAMPLES "Build the examples (win32_triangle, hello_rhi)"                ON)
+option(RHIFORGE_BUILD_GPU_DRIVEN "Build the Vulkan GPU-driven renderer example"                 OFF)
+option(RHIFORGE_BUILD_EXAMPLES "Build the examples (win32_triangle)"                ON)
 option(RHIFORGE_INSTALL        "Generate the install rules and the CMake package"              ON)
 
 option(RHIFORGE_BUILD_TESTBED  "Build the engine testbed (SDL3)"                                               OFF)
 option(RHIFORGE_BUILD_SOLAR    "Build the solar system example (SDL3 + WebGPU)"                ${EMSCRIPTEN})
 
-# ---- browser (Emscripten): WebGPU only ----------------------------------------------------------------------------
+# browser (Emscripten): WebGPU only
 if(EMSCRIPTEN)
     set(RHIFORGE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(RHIFORGE_INSTALL OFF CACHE BOOL "" FORCE)
@@ -67,7 +68,7 @@ if(EMSCRIPTEN)
     endforeach()
 endif()
 
-# ---- Android: Vulkan + OpenGL ES --------------------------------------------------------------------------------
+# Android: Vulkan + OpenGL ES
 if(ANDROID)
     set(RHIFORGE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(RHIFORGE_INSTALL OFF CACHE BOOL "" FORCE)
@@ -106,7 +107,7 @@ if(ANDROID)
     endif()
 endif()
 
-# ---- output layout ---------------------------------------------------------------------------------------------------
+# output layout
 # Executables (the tests and the examples) land in build/bin and static / import libs in
 # build/lib - instead of the exes sitting inside build/RHI next to the object files. Runtime
 # DLLs a backend drags in (libwgpu_native.dll) are copied next to the executables, i.e. into bin/.
@@ -117,7 +118,7 @@ if(NOT ANDROID)   # Gradle chooses the output folders and packages the .so files
     set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 endif()
 
-# ---- the Vulkan SDK (find_package -> Vulkan::Vulkan) ----------------------------------------------------------------
+# the Vulkan SDK (find_package -> Vulkan::Vulkan)
 # The standard search (VULKAN_SDK environment variable, the Windows registry the installer
 # writes, system paths) runs first. On Windows, when the environment variable is not set, the
 # SDK under C:\VulkanSDK\<version> is located directly - newest version wins.
@@ -139,7 +140,7 @@ else()
     message(STATUS "Rhiforge: no Vulkan SDK found - the Vulkan backend is off (install the SDK or set VULKAN_SDK)")
 endif()
 
-# ---- backend defaults (override any of them with -D RHI_BACKEND_<NAME>=ON/OFF) -------------------------------------
+# backend defaults (override any of them with -D RHI_BACKEND_<NAME>=ON/OFF)
 # D3D11 / D3D12: the Windows SDK only -> default on under Windows. Vulkan: joins when the SDK
 # was found. Software: always on (CPU rasterizer, no GPU, no driver). OpenGL: needs a glad copy
 # in external/glad. WebGPU: on for desktop. WebGL1: browser builds configured with Emscripten explicitly.
@@ -198,7 +199,7 @@ function(rhiforge_copy_runtime target)
     endif()
 endfunction()
 
-# ---- GoogleTest: external/ first, else FetchContent ----------------------------------------------------------------
+# GoogleTest: external/ first, else FetchContent
 if(RHIFORGE_BUILD_TESTS AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/googletest/CMakeLists.txt")
     FetchContent_Declare(googletest
         GIT_REPOSITORY https://github.com/google/googletest.git
@@ -209,7 +210,7 @@ if(RHIFORGE_BUILD_TESTS AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/goo
     FetchContent_MakeAvailable(googletest)
 endif()
 
-# ---- the library ---------------------------------------------------------------------------------------------------
+# the library
 set(RHI_BUILD_SHARED ${RHIFORGE_BUILD_SHARED})
 set(RHI_BUILD_TESTS  ${RHIFORGE_BUILD_TESTS})
 set(RHI_INSTALL      ${RHIFORGE_INSTALL})
@@ -218,7 +219,7 @@ enable_testing()
 include(GNUInstallDirs)   # CMAKE_INSTALL_*DIR are used by the install interface of the library target below
 include(cmake/RhiShaders.cmake)   # rhi_add_shaders()
 
-# ---- options ------------------------------------------------------------------------------------------------------
+# options
 option(RHI_BUILD_SHARED        "Build a shared library (DLL / .so) instead of a static one" OFF)
 option(RHI_BUILD_TESTS         "Build the unit tests (needs GoogleTest)"                     ${RHI_STANDALONE})
 option(RHI_BUILD_EXAMPLES      "Build the examples"                                          ${RHI_STANDALONE})
@@ -235,7 +236,7 @@ option(RHI_BACKEND_D3D11  "Direct3D 11 backend (Windows)"                       
 # The Software (CPU rasterizer) backend needs nothing but std::thread, so it is ON by default (see docs/SOFTWARE_BACKEND.md).
 option(RHI_BACKEND_SOFTWARE "Software (CPU rasterizer) backend: no GPU, no driver"                              ON)
 
-# ---- the library --------------------------------------------------------------------------------------------------
+# the library
 option(RHIFORGE_BUILD_SLANG_COMPILER "Build rhi_slang and rhi_slangc (needs a Slang SDK or the Vulkan SDK)" OFF)
 # A cross build (web, Android) cannot run a compiler built for its target: use the desktop build's.
 if(CMAKE_CROSSCOMPILING)
@@ -260,7 +261,7 @@ set(RHI_SOURCES
     RHI/null/NullDevice.cpp
     RHI/PipelineCacheBlob.cpp
     RHI/ShaderPack.cpp
-    RHI/ShaderCompile.cpp           # RHI-S1: the unified compile API over tools/rhi_shaderc.py
+    RHI/ShaderCompile.cpp           # The unified compile API over rhi_slangc
     RHI/Residency.cpp
     RHI/vulkan/VkSyncLogic.cpp        # Vulkan decisions that need no Vulkan (barriers, submit plan)
     RHI/vulkan/VkSpirvSanitize.cpp    # SPIR-V entry-point interface repair
@@ -298,7 +299,7 @@ foreach(_api VULKAN OPENGL WEBGL1 WEBGPU D3D12 D3D11 SOFTWARE)
     endif()
 endforeach()
 
-# ---- backends -----------------------------------------------------------------------------------------------------
+# backends
 if(RHI_BACKEND_D3D12)
     if(NOT WIN32)
         message(FATAL_ERROR "RHI_BACKEND_D3D12 needs Windows")
@@ -362,7 +363,7 @@ if(RHI_BACKEND_VULKAN)
     target_include_directories(rhi SYSTEM PRIVATE ${RHI_VMA_INCLUDE_DIR})
     target_link_libraries(rhi PRIVATE Vulkan::Vulkan)
     target_compile_definitions(rhi PRIVATE VULKAN_HPP_NO_SPACESHIP_OPERATOR)
-    # RHI-V4: native surface creation per platform. The VK_USE_PLATFORM_* defines pull the
+    # Native surface creation per platform. The VK_USE_PLATFORM_* defines pull the
     # platform headers in through vulkan.h (Win32/Xlib/Wayland/Android/Metal) so the backend
     # can create the VkSurfaceKHR itself from NativeWindow's handles. They are set ONLY on
     # VulkanContext.cpp — the one file that touches surfaces — because the platform headers
@@ -481,7 +482,7 @@ else()
     set(RHI_RUNTIME_DLLS "")
 endif()
 
-# ---- tests and examples -------------------------------------------------------------------------------------------
+# tests and examples
 if(RHI_BUILD_TESTS)
     find_package(GTest QUIET)
     if(NOT GTest_FOUND AND TARGET gtest)
@@ -504,30 +505,16 @@ if(RHI_BUILD_TESTS)
         include(GoogleTest)
         set(RHI_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tests" CACHE PATH "Folder holding the unit-test sources")
         # These assert rules that hold in every configuration (they follow RHI_HAS_*), so they run with any backends on.
-        set(_rhi_tests RHITests RHIConformanceTests Phase456Tests FactoryTests SurfaceDescTests PipelineCacheTests
-                       DescriptorPoolPolicyTests FrameSpikeMeterTests
-                       RetireQueueTests SlangPackTests)
-        list(APPEND _rhi_tests ShaderGoldenTests)   # RHI-S2/S4: golden reflection + no-tear reload (Null device)
-        # The D3D11 / D3D12 conversion, state-tracking and binding-plan layers are PURE C++ over
-        # the stable D3D ABI numbers (see D3D12Convert.hpp's header comment): their tests compile
-        # and run on every OS, with or without the Windows SDK — they are NOT tied to the backend
-        # being on. The backends' own device TUs pin the same constants against the real SDK
-        # headers (static_asserts in D3D12Device.cpp / D3D11Device.cpp).
-        list(APPEND _rhi_tests D3D12ConvertTests D3D12StateTrackerTests D3D12DescriptorTests D3D11ConvertTests D3D11BindingPlanTests)
+        # These follow RHI_HAS_*, so they build with any backend combination. The D3D conversion
+        # layers are pure C++ and are tested on every OS.
+        set(_rhi_tests RHITests RHIConformanceTests DiagnosticsTests FactoryTests SurfaceDescTests PipelineCacheTests
+                       DescriptorPoolPolicyTests FrameSpikeMeterTests RetireQueueTests ShaderTests
+                       D3D12Tests D3D11Tests)
         if(RHI_BACKEND_SOFTWARE)
             list(APPEND _rhi_tests SoftwareBackendTests)
         endif()
-        include(FetchContent)
-    if(RHI_BACKEND_VULKAN)
-            # RHI-V1: the version-matrix golden (needs the Vulkan headers only — no device, no GPU).
-            list(APPEND _rhi_tests VulkanVersionMatrixTests VulkanLogicTests VkConvertTests VulkanBackendTests)
-        endif()
-        # Real-device smoke tests (WARP when there is no GPU).
-        if(RHI_BACKEND_D3D11)
-            list(APPEND _rhi_tests D3D11SmokeTests)
-        endif()
-        if(RHI_BACKEND_D3D12)
-            list(APPEND _rhi_tests D3D12SmokeTests)
+        if(RHI_BACKEND_VULKAN)
+            list(APPEND _rhi_tests VulkanTests)
         endif()
         if(RHI_BACKEND_WEBGPU)
             # The WGPU conversion tables (rhi::Wgpu::ToWgpu / FromWgpu) live in WgpuConvert.cpp,
@@ -540,20 +527,14 @@ if(RHI_BUILD_TESTS)
         foreach(_t IN LISTS _rhi_tests)
             add_executable(${_t} "${RHI_TEST_DIR}/${_t}.cpp")
             target_link_libraries(${_t} PRIVATE rhi GTest::gtest_main)
-            if(_t MATCHES "^(VulkanVersionMatrixTests|VulkanLogicTests|VkConvertTests|VulkanBackendTests)$")
-                # The Vulkan headers are include-only here (the rhi target links Vulkan::Vulkan
-                # PRIVATE, so the include dirs do not propagate to test targets).
+            if(_t STREQUAL VulkanTests)
+                # rhi links Vulkan::Vulkan PRIVATE, so the test adds it itself.
                 target_include_directories(${_t} PRIVATE ${VULKAN_INCLUDE_DIR} ${Vulkan_INCLUDE_DIRS})
-            endif()
-            if(_t MATCHES "^(VkConvertTests|VulkanBackendTests)$")
                 target_link_libraries(${_t} PRIVATE Vulkan::Vulkan)
                 target_include_directories(${_t} SYSTEM PRIVATE ${RHI_VMA_INCLUDE_DIR})
-                target_compile_definitions(${_t} PRIVATE VULKAN_HPP_NO_SPACESHIP_OPERATOR)
+                target_compile_definitions(${_t} PRIVATE VULKAN_HPP_NO_SPACESHIP_OPERATOR TITAN_ENABLE_VULKAN)
             endif()
-            if(_t STREQUAL VulkanBackendTests)
-                target_compile_definitions(${_t} PRIVATE TITAN_ENABLE_VULKAN)   # the test's own #if switch
-            endif()
-            if(_t STREQUAL D3D12SmokeTests)
+            if(_t STREQUAL D3D12Tests AND RHI_BACKEND_D3D12)
                 target_link_libraries(${_t} PRIVATE d3d12 dxgi)
             endif()
             if(_t STREQUAL WgpuConvertTests AND RHI_WEBGPU_INCLUDE_DIR)
@@ -569,7 +550,7 @@ if(RHI_BUILD_TESTS)
     endif()
 endif()
 
-# ---- install + CMake package --------------------------------------------------------------------------------------
+# install + CMake package
 if(RHI_INSTALL)
     include(CMakePackageConfigHelpers)
 
@@ -587,7 +568,7 @@ if(RHI_INSTALL)
     file(GLOB _rhi_public_headers CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/RHI/*.hpp")
     install(FILES ${_rhi_public_headers} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/RHI)
     install(FILES RHI/null/NullDevice.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/RHI/null)
-    install(FILES cmake/RhiShaders.cmake tools/rhi_shaderc.py RHI/shaders/rhi.slang DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/RhiForge)
+    install(FILES cmake/RhiShaders.cmake RHI/shaders/rhi.slang DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/RhiForge)
     if(RHI_BACKEND_WEBGPU AND RHI_WEBGPU_LIBRARY)   # the package brings its own wgpu-native
         set(_rhi_wgpu_dest ${CMAKE_INSTALL_LIBDIR}/cmake/RhiForge)
         install(FILES cmake/WgpuNative.cmake DESTINATION ${_rhi_wgpu_dest})
@@ -606,9 +587,9 @@ if(RHI_INSTALL)
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/RhiForge)
 endif()
 
-# ---- examples ------------------------------------------------------------------------------------------------------
+# examples
 if(RHIFORGE_BUILD_EXAMPLES)
-    add_subdirectory(examples)   # win32_triangle, hello_rhi
+    add_subdirectory(examples)   # win32_triangle
 endif()
 
 message(STATUS "Rhiforge ${PROJECT_VERSION}: shared=${RHIFORGE_BUILD_SHARED} "
@@ -616,7 +597,7 @@ message(STATUS "Rhiforge ${PROJECT_VERSION}: shared=${RHIFORGE_BUILD_SHARED} "
                "webgl1=${RHI_BACKEND_WEBGL1} d3d12=${RHI_BACKEND_D3D12} d3d11=${RHI_BACKEND_D3D11} "
                "software=${RHI_BACKEND_SOFTWARE}")
 
-# ---- the Slang compiler (build tool; the runtime library does not depend on Slang) --------------------------------
+# the Slang compiler (build tool; the runtime library does not depend on Slang)
 if(RHIFORGE_BUILD_SLANG_COMPILER)
     set(_slang_hints "${SLANG_ROOT}" "${CMAKE_CURRENT_SOURCE_DIR}/external/slang" "$ENV{SLANG_ROOT}" "$ENV{VULKAN_SDK}")
     find_path(RHI_SLANG_INCLUDE_DIR slang-com-ptr.h HINTS ${_slang_hints} PATH_SUFFIXES include include/slang Include/slang)
@@ -644,23 +625,25 @@ if(RHIFORGE_BUILD_SLANG_COMPILER)
     add_executable(rhi_slangc tools/rhi_slangc.cpp)
     target_link_libraries(rhi_slangc PRIVATE rhi_slang)
     set_target_properties(rhi_slang rhi_slangc PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+    if(RHI_INSTALL)
+        install(TARGETS rhi_slangc RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    endif()
 endif()
 
-# ---- the RHI's own shaders, from RHI/shaders/internal ------------------------------------------------------------
-option(RHIFORGE_SLANG_WEBGPU_SHADERS "Build the WebGPU mip and blit shaders from Slang (OFF = hand-written)" ON)
+# the RHI's own shaders, from RHI/shaders/internal
 set(_wgpu OFF)
-if(RHIFORGE_SLANG_WEBGPU_SHADERS AND RHI_BACKEND_WEBGPU)
+if(RHI_BACKEND_WEBGPU)
     set(_wgpu ON)
 endif()
 set(_d3d OFF)
 if(WIN32 AND (RHI_BACKEND_D3D11 OR RHI_BACKEND_D3D12))
     set(_d3d ON)
 endif()
-if(_d3d OR _wgpu)
+if(_d3d OR _wgpu OR RHI_BACKEND_WEBGL1)
     # A host tool, so cross builds must not limit the search to their sysroot.
     find_program(RHI_SLANGC_EXE slangc HINTS "${SLANG_ROOT}" "$ENV{VULKAN_SDK}" PATH_SUFFIXES bin Bin NO_CMAKE_FIND_ROOT_PATH)
     if(NOT RHI_SLANGC_EXE)
-        message(FATAL_ERROR "slangc not found: the D3D and WebGPU backends build their shaders with it. Install the Vulkan SDK or set SLANG_ROOT")
+        message(FATAL_ERROR "slangc not found: the D3D, WebGPU and WebGL1 backends build their shaders with it. Install the Vulkan SDK or set SLANG_ROOT")
     endif()
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/RhiSlangShaders.cmake")
     set(_internal "${CMAKE_CURRENT_SOURCE_DIR}/RHI/shaders/internal")
@@ -674,11 +657,23 @@ if(_d3d OR _wgpu)
         rhiforge_slang_hlsl(rhi kInternalD3D11 "${_internal}/d3d11_internal.slang" psBlitDepth fragment)
         rhiforge_slang_hlsl(rhi kInternalD3D11 "${_internal}/d3d11_internal.slang" psResolveDepth fragment)
     endif()
+    if(RHI_BACKEND_WEBGL1)
+        find_program(RHI_SPIRV_CROSS_EXE spirv-cross HINTS "${SPIRV_CROSS_ROOT}" "$ENV{VULKAN_SDK}" PATH_SUFFIXES bin Bin NO_CMAKE_FIND_ROOT_PATH)
+        if(NOT RHI_SPIRV_CROSS_EXE)
+            message(FATAL_ERROR "spirv-cross not found: the WebGL1 backend builds its shaders with it. Install the Vulkan SDK or set SPIRV_CROSS_ROOT")
+        endif()
+        rhiforge_slang_essl1(rhi kInternalGl1Blit "${_internal}/webgl1_blit.slang" vs vertex
+            --rename-interface-variable in 0 aPos --rename-interface-variable out 0 vUv)
+        rhiforge_slang_essl1(rhi kInternalGl1Blit "${_internal}/webgl1_blit.slang" fs fragment
+            --rename-interface-variable in 0 vUv)
+        rhiforge_slang_essl1(rhi kInternalGl1Blit "${_internal}/webgl1_blit.slang" fsEmpty fragment)
+    endif()
     if(_wgpu)
         rhiforge_slang_wgsl(rhi kInternalWgpuMip "${_internal}/webgpu_mip.slang" vs vertex)
         rhiforge_slang_wgsl(rhi kInternalWgpuMip "${_internal}/webgpu_mip.slang" fs fragment)
         rhiforge_slang_wgsl(rhi kInternalWgpuBlit "${_internal}/webgpu_blit.slang" vs vertex)
         rhiforge_slang_wgsl(rhi kInternalWgpuBlit "${_internal}/webgpu_blit.slang" fs fragment)
-        target_compile_definitions(rhi PRIVATE RHI_SLANG_WEBGPU_SHADERS=1)
+        rhiforge_slang_wgsl(rhi kInternalWgpuDepthResolve "${_internal}/webgpu_depth_resolve.slang" vs vertex)
+        rhiforge_slang_wgsl(rhi kInternalWgpuDepthResolve "${_internal}/webgpu_depth_resolve.slang" fs fragment)
     endif()
 endif()

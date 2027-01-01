@@ -13,7 +13,7 @@
 #include "RHI/software/SwSwapchain.hpp"
 
 namespace rhi::Software {
-    // ---- command list: records a plain CommandStream (the Null backend's trick), executed at Submit ----------------
+    // command list: records a plain CommandStream (the Null backend's trick), executed at Submit
     class SoftwareCommandList final : public ICommandList {
         public:
         void BeginRenderPass(const RenderPassDesc& d) override {

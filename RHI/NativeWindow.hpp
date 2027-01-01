@@ -41,24 +41,24 @@ namespace rhi {
         public:
         virtual ~NativeWindow() = default;
 
-        // ---- Generic -------------------------------------------------------
+        // Generic
         // Drawable size in pixels (not logical points). Zero while minimised.
         virtual Extent2D GetPixelSize() const = 0;
 
-        // ---- Vulkan --------------------------------------------------------
+        // Vulkan
         virtual std::vector<const char*> GetRequiredVulkanInstanceExtensions() const { return {}; }
         // Creates a VkSurfaceKHR for this window. The caller owns the surface and must destroy it with
         // vkDestroySurfaceKHR before destroying the instance.
         virtual bool CreateVulkanSurface(VulkanInstanceHandle /*instance*/, VulkanSurfaceHandle* /*outSurface*/) { return false; }
 
-        // ---- OpenGL --------------------------------------------------------
+        // OpenGL
         // The context belongs to the windowing library, so the library asks the window to make one current.
         virtual bool CreateGLContext(const GLContextDesc&) { return false; }
         virtual void SetGLSwapInterval(int /*interval*/) {}
         virtual void GLSwapBuffers() {}
         virtual void* GetGLProcAddress(const char* /*name*/) const { return nullptr; }
 
-        // ---- Software (CPU) renderer ---------------------------------------
+        // Software (CPU) renderer
         // Shows a finished CPU frame: 32-bit pixels, `rowBytes` between rows, channel order BGRA (bgra = true: byte 0 is
         // blue, the Windows / Linux / SDL surface default) or RGBA. Returns false when this window cannot display raw
         // pixels (the Software swapchain then simply keeps the frame readable from the CPU, as in headless tests).
@@ -68,7 +68,7 @@ namespace rhi {
         // GPU. Return false to have the Software swapchain scale on the CPU and call PresentPixels instead.
         virtual bool PresentPixelsScaled(const void* /*pixels*/, uint32_t /*width*/, uint32_t /*height*/, uint32_t /*rowBytes*/, bool /*bgra*/) { return false; }
 
-        // ---- WebGPU --------------------------------------------------------
+        // WebGPU
         // Browser builds: CSS selector of the <canvas> this window draws into (e.g. "#canvas"). Empty otherwise.
         virtual std::string GetCanvasSelector() const { return {}; }
         // Optional: build the surface yourself (e.g. with sdl3webgpu). `instance` is a WGPUInstance; return a

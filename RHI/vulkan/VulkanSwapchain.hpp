@@ -13,7 +13,7 @@ namespace rhi::VK {
     // Recreate() is safe to call repeatedly (resize, vsync change, surface recreated).
     class VulkanSwapchain {
         public:
-        VulkanSwapchain(bool vsync, VulkanContext& ctx, bool hdr10 = false, vk::Format preferred = vk::Format::eUndefined); // Phase 3: Hdr10 prefers ST2084 formats
+        VulkanSwapchain(bool vsync, VulkanContext& ctx, bool hdr10 = false, vk::Format preferred = vk::Format::eUndefined); // Hdr10 prefers ST2084 formats
         ~VulkanSwapchain();
 
         VulkanSwapchain(const VulkanSwapchain&) = delete;
@@ -65,7 +65,7 @@ namespace rhi::VK {
         VulkanContext& m_context;
         bool m_vsync = false;
         vk::Format m_preferred = vk::Format::eUndefined;
-        bool m_hdr10 = false; // Phase 3: prefer ST2084 surface formats when the surface offers them
+        bool m_hdr10 = false; // Prefer ST2084 surface formats when the surface offers them
         // Views must die before the swapchain, depth before nothing else matters.
         vk::raii::SwapchainKHR m_swapchain = nullptr;
         std::vector<vk::Image> m_swapchainImages;

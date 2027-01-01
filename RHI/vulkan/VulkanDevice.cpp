@@ -36,12 +36,12 @@ namespace rhi::Vk {
         return std::make_unique<VulkanDevice>(config, window);
     }
 
-    // ------------------------------------------------------------------------------------------------- setup
+    // setup
     VulkanDevice::VulkanDevice(const DeviceConfig& config, NativeWindow* window) : m_window(window) {
         // config.enableValidation also switches on the Vulkan validation layers here (debug builds).
-        // RHI-V1: the explicit API-version request rides through (0 = highest available).
+        // The explicit API-version request rides through (0 = highest available).
         m_context = std::make_unique<rhi::VK::VulkanContext>(config.enableValidation, window, config.requestedApiVersion);
-        // RHI-V3: dynamic rendering stays the primary path; a device without it (any API level,
+        // Dynamic rendering stays the primary path; a device without it (any API level,
         // core and KHR spellings both missing) runs the render-pass fallback tier instead of
         // refusing to start. The tier decides beginRendering vs VkRenderPass and sync2 vs
         // legacy barriers; Caps::dynamicRendering / .synchronization2 tell the renderer which.
@@ -97,9 +97,16 @@ namespace rhi::Vk {
             if (rec.ownedImage) vmaDestroyImage(vma, static_cast<VkImage>(rec.ownedImage), rec.allocation);
         });
         m_textures.Clear(); // external (swapchain) images own nothing; the raiii views die here
+        // The transient images went with the other textures; their pools must go before the allocator.
+        for (TransientMemoryPool& slot : m_transientMemory) {
+            if (slot.pool) vmaDestroyPool(vma, slot.pool);
+            slot.pool = VK_NULL_HANDLE;
+            slot.bytes = 0;
+        }
+        m_transientTextures.clear();
     }
 
-    // ---- Phase 1: the async compile worker ------------------------------------------------------
+    // The async compile worker
     // One worker thread; only it and the (mutex-guarded) main-thread creations touch the
     // pipeline cache. Callbacks fire on the worker thread — keep them short (hand the handle
     // off to the job system).
@@ -159,7 +166,7 @@ namespace rhi::Vk {
         m_pipelineJobsCv.notify_one();
     }
 
-    // ------------------------------------------------------------------------------------------------- pipeline cache
+    // pipeline cache
     // The file is only ever a hint: any problem (missing, truncated, corrupt, another GPU or driver)
     // starts an empty cache and costs a slower first launch - never a failure.
     void VulkanDevice::LoadPipelineCache() {
@@ -231,7 +238,7 @@ namespace rhi::Vk {
         m_caps.minUniformOffsetAlignment = limits.minUniformBufferOffsetAlignment > 0 ? static_cast<uint32_t>(limits.minUniformBufferOffsetAlignment) : 1u;
         m_caps.maxTexture2D = limits.maxImageDimension2D;
         m_caps.maxColorAttachments = std::min<uint32_t>(limits.maxColorAttachments, kMaxColorAttachments);
-        // Phase 0: bind groups to the device limit (the plan: "bind groups to the device limit").
+        // Bind groups to the device limit.
         // Vulkan guarantees >= 4; the RHI's portable floor stays 4 and pipelines may use up to this.
         m_caps.maxBindGroups = std::min<uint32_t>(std::max<uint32_t>(limits.maxBoundDescriptorSets, 4u), 8u);
         // sample-count bits equal the counts (1, 2, 4, 8): colour AND depth must support it
@@ -244,16 +251,16 @@ namespace rhi::Vk {
         m_caps.storageBuffers = true;
         m_caps.instancing = true;
         m_caps.anisotropy = m_context->GetPhysicalDevice().getFeatures().samplerAnisotropy == VK_TRUE;
-        // R1: the core-1.0 texture-compression features and the async-compute queue discovery.
+        // The core-1.0 texture-compression features and the async-compute queue discovery.
         const vk::PhysicalDeviceFeatures coreFeatures = m_context->GetPhysicalDevice().getFeatures();
         m_caps.textureCompressionBC = coreFeatures.textureCompressionBC == VK_TRUE;
         m_caps.textureCompressionASTC = coreFeatures.textureCompressionASTC_LDR == VK_TRUE;
         m_caps.asyncCompute = m_context->HasComputeQueue();
-        // Phase 1: cross-queue timeline sync and the graphics-pipeline-library probe. The
+        // cross-queue timeline sync and the graphics-pipeline-library probe. The
         // libraries extension is REPORTED here (a renderer can key its fast-link strategy off
         // it); enabling it is opt-in, the async compile worker works without it.
         m_caps.timelineSemaphore = m_context->HasTimelineSemaphore();
-        // Phase 2 / 3: the capability surface the renderers gate on. The three probe-only
+        // The capability surface the renderers gate on. The three probe-only
         // flags (shading rate, ray tracing, mesh shaders) come from the device extension list;
         // bindless / indirect-count come from the enabled 1.2 feature chain.
         m_caps.bindless = m_context->HasBindless();
@@ -277,7 +284,7 @@ namespace rhi::Vk {
             else if (name == "VK_KHR_ray_query" || name == "VK_KHR_ray_tracing_pipeline") m_caps.rayTracing = true;
             else if (name == "VK_EXT_mesh_shader") m_caps.meshShaders = true;
         }
-        // ---- RHI-V1..V4: the version matrix (the request is honoured, the truth is reported) ----
+        // The version matrix (the request is honoured, the truth is reported)
         m_caps.apiVersion = m_context->DeviceApiVersion();
         m_caps.multiview = m_context->HasMultiview();
         m_caps.storageInputOutput16 = m_context->HasStorage16();
@@ -285,20 +292,22 @@ namespace rhi::Vk {
         m_caps.dynamicRendering = m_dynamicRendering;
         m_caps.synchronization2 = m_sync2;
         m_caps.hostImageCopy = m_context->HasHostImageCopy();
-        // M0: dynamic-rendering depth-stencil resolve (sample-zero mode). The render-pass tier
+        // dynamic-rendering depth-stencil resolve (sample-zero mode). The render-pass tier
         // resolves colour through a post-pass blit; DEPTH has no such road without
         // VK_KHR_depth_stencil_resolve subpass plumbing, so the caps say no there.
         m_caps.depthResolve = m_dynamicRendering;
-        // M0: the graphics queue family's timestampValidBits says whether timestamp queries mean
+        // The graphics queue family's timestampValidBits says whether timestamp queries mean
         // anything on this device (0 = the queue writes no timestamps).
         m_timestampValidBits = family < families.size() ? families[family].timestampValidBits : 0u;
         // Without hostQueryReset a pool cannot legally be reset, so timestamps are off.
         m_caps.timestampQueries = m_timestampValidBits > 0 && m_context->HasHostQueryReset();
         m_caps.pipelineStatistics = m_context->HasPipelineStatistics() && m_context->HasHostQueryReset();
-        m_caps.maxPushConstantsSize = limits.maxPushConstantsSize; // M0: the device's real budget (>= 128 always)
+        m_caps.maxPushConstantsSize = limits.maxPushConstantsSize; // The device's real budget (>= 128 always)
         m_caps.indirectDraw = true; // core Vulkan 1.0
+        m_caps.storageTextures = true;
         m_caps.indirectFirstInstance = m_context->HasShaderDrawParameters();
         m_caps.readback = true;
+        m_caps.asyncReadback = true; // IDevice fallback: blocking, delivered at once
         m_caps.maxComputeWorkGroupCount = std::min<uint32_t>(
             std::min<uint32_t>(limits.maxComputeWorkGroupCount[0],
                                std::min<uint32_t>(limits.maxComputeWorkGroupCount[1], limits.maxComputeWorkGroupCount[2])),
@@ -312,7 +321,7 @@ namespace rhi::Vk {
 
     GpuInfo VulkanDevice::GetGpuInfo() const { return rhi::VK::BuildGpuInfo(*m_context); }
 
-    // ---- RHI-V3: the render-pass tier (traditional VkRenderPass + VkFramebuffer caches) ------
+    // The render-pass tier (traditional VkRenderPass + VkFramebuffer caches)
     // One VkRenderPass per attachment configuration (formats / samples / ops). Load/store ops
     // ride the key but are NOT part of render-pass compatibility, so pipelines created against
     // the canonical Clear/Store spelling draw legally inside any op-variant of the same key.
@@ -391,7 +400,7 @@ namespace rhi::Vk {
         m_framebuffers.clear(); // the render passes survive: they are keyed by formats, not views
     }
 
-    // RHI-V2: the buffer's VkDeviceAddress (Caps::bufferDeviceAddress). Buffers must have been
+    // The buffer's VkDeviceAddress (Caps::bufferDeviceAddress). Buffers must have been
     // created with the ShaderDeviceAddress usage; everything else reports 0.
     uint64_t VulkanDevice::BufferDeviceAddress(BufferHandle buffer) const {
         if (!m_context->HasBufferDeviceAddress()) return 0;
@@ -412,7 +421,7 @@ namespace rhi::Vk {
         h.queue = static_cast<VkQueue>(*m_context->GetGraphicsQueue());
         h.queueFamily = m_context->GetGraphicsQueueIndex();
         h.imageCount = m_imageCount;
-        // Phase 0: the explicit cross-queue sync handles (raw bits; see Device.hpp).
+        // The explicit cross-queue sync handles (raw bits; see Device.hpp).
         if (m_context->HasTimelineSemaphore()) {
             h.timelineSemaphore = reinterpret_cast<uint64_t>(static_cast<VkSemaphore>(*m_context->GetTimelineSemaphore()));
             h.timelineValue = m_context->TimelineValue();
@@ -432,7 +441,7 @@ namespace rhi::Vk {
         return h;
     }
 
-    // R4: the native view of one texture (RHI/Device.hpp NativeTextureHandles). Only
+    // The native view of one texture (RHI/Device.hpp NativeTextureHandles). Only
     // textures resting in the shader-read layout are handed out: that is where every
     // sampled texture settles after its upload barriers, and a caller binding a different
     // layout through the escape hatch would race the tracked state.
@@ -453,14 +462,14 @@ namespace rhi::Vk {
         return out;
     }
 
-    // ----------------------------------------------------------------------------------------------- resources
+    // resources
     BufferHandle VulkanDevice::CreateBuffer(const BufferDesc& d, std::span<const std::byte> initial) {
         BufferRec rec;
         rec.size = d.size;
         rec.usage = d.usage;
         rec.memoryType = d.memory;
 
-        // Caps-first gating (RHI-V2): ShaderDeviceAddress without the feature is invalid Vulkan
+        // Caps-first gating: ShaderDeviceAddress without the feature is invalid Vulkan
         // (and VMA asserts when its allocator flag is missing). When the caps said no, create an
         // ordinary buffer: BufferDeviceAddress() answers 0 for it either way.
         BufferUsage effectiveUsage = d.usage;
@@ -504,7 +513,7 @@ namespace rhi::Vk {
                 std::memcpy(rec.mapped, initial.data(), std::min<size_t>(initial.size(), d.size));
                 vmaFlushAllocation(m_context->GetVmaAllocator(), rec.allocation, 0, VK_WHOLE_SIZE);
             } else {
-                // Phase 0: initial data rides the staging ring + upload batch like every other
+                // Initial data rides the staging ring + upload batch like every other
                 // upload — no blocking one-shot. The fence of the batch retires the ring space.
                 const vk::DeviceSize size = std::min<uint64_t>(initial.size(), d.size);
                 const auto [host, staging, stagingOffset] = StageWrite(initial.data(), size);
@@ -525,7 +534,7 @@ namespace rhi::Vk {
             vmaFlushAllocation(m_context->GetVmaAllocator(), rec->allocation, offset, data.size()); // non-coherent mobile memory
             return;
         }
-        // Phase 0: the GpuOnly path is a ring carve + a copy into the ONE upload batch, submitted
+        // The GpuOnly path is a ring carve + a copy into the ONE upload batch, submitted
         // at the next BeginFrame — no per-call staging buffer, no vkQueueWaitIdle. The fence the
         // batch's submit signals retires the ring space after the frames-in-flight depth.
         const vk::DeviceSize size = data.size();
@@ -539,8 +548,8 @@ namespace rhi::Vk {
         });
     }
 
-    // Phase 3 (streaming): ONE mip level of an already-created texture rides the same staging
-    // ring + upload batch, with the Phase 0 per-subresource machinery transitioning exactly the
+    // ONE mip level of an already-created texture rides the same staging
+    // ring + upload batch, with the per-subresource machinery transitioning exactly the
     // given mip window (every layer of it) - the rest of the image is untouched, so an
     // already-sampled texture can gain detail without any re-upload or pipeline stall.
     void VulkanDevice::WriteTextureMip(TextureHandle h, uint32_t mip, std::span<const std::byte> data) {
@@ -601,14 +610,14 @@ namespace rhi::Vk {
     }
 
     // Level 0 from tightly packed rows; the whole image ends sampled (or a copy target if it cannot be sampled).
-    // Phase 0: rides the staging ring + the one upload batch (barriers and copy recorded into the
+    // Rides the staging ring + the one upload batch (barriers and copy recorded into the
     // batch's command buffer; the submit is FlushUploadBatch's business, never a waitIdle here).
     void VulkanDevice::UploadTextureLevel0(TextureRec& rec, std::span<const std::byte> data) {
         const vk::DeviceSize size = data.size();
         const auto [host, staging, stagingOffset] = StageWrite(data.data(), size);
 
         const vk::raii::CommandBuffer& cmd = UploadCommand();
-        // Phase 0: the ownership pair when the upload runs on the dedicated transfer queue and
+        // The ownership pair when the upload runs on the dedicated transfer queue and
         // the texture was last used by graphics. The RELEASE half rides the upload's own submit
         // (transfer family acquires it there); the graphics queue acquires at the next frame
         // submit through the batch's queue-ownership barriers below.
@@ -621,9 +630,9 @@ namespace rhi::Vk {
         } else {
             CmdImageBarrier(cmd, m_sync2, rec.image, rec.aspect, 0, rec.desc.mipLevels, rec.state, Usage::TransferDst);
         }
-        rec.subresources.ForceUniform(Usage::TransferDst); // Phase 0: whole-image write, table follows
+        rec.subresources.ForceUniform(Usage::TransferDst); // whole-image write, table follows
 
-        // M0: one copy covers every slice - array layers for 2D arrays / cubes, the depth extent for
+        // One copy covers every slice - array layers for 2D arrays / cubes, the depth extent for
         // volumes (data covers all slices, as the descriptor contract says).
         const uint32_t layerCount = rec.desc.dimension == TextureViewDimension::D3 ? 1u : TextureSlices(rec.desc);
         const uint32_t depth = rec.desc.dimension == TextureViewDimension::D3 ? rec.desc.depth : 1u;
@@ -638,7 +647,7 @@ namespace rhi::Vk {
         rec.state = Usage::TransferDst;
 
         if (HasFlag(rec.desc.usage, TextureUsage::Sampled)) {
-            // Phase 0: hand the image back to graphics when the transfer queue took it — the
+            // Hand the image back to graphics when the transfer queue took it — the
             // ACQUIRE half of the pair rides THIS submit (it transfers to the graphics family),
             // so the sampled state is immediately graphics-owned again.
             if (crossesQueues) {
@@ -650,7 +659,7 @@ namespace rhi::Vk {
                 CmdImageBarrier(cmd, m_sync2, rec.image, rec.aspect, 0, rec.desc.mipLevels, Usage::TransferDst, Usage::ShaderRead);
             }
             rec.state = Usage::ShaderRead;
-            rec.subresources.ForceUniform(Usage::ShaderRead); // Phase 0
+            rec.subresources.ForceUniform(Usage::ShaderRead);
         }
     }
 
@@ -672,7 +681,7 @@ namespace rhi::Vk {
             if ((props.optimalTilingFeatures & needed) != needed) mips = 1;
         }
         rec.desc.mipLevels = mips;
-        // Phase 0: the per-subresource state table (mips x layers, uniform Undefined start).
+        // The per-subresource state table (mips x layers, uniform Undefined start).
         rec.subresources.Init(mips, TextureSlices(d));
 
         vk::ImageUsageFlags usage = ToVk(d.usage);
@@ -680,7 +689,7 @@ namespace rhi::Vk {
 
         VkImageCreateInfo imageInfo{};
         imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-        // M0 dimensions: volumes are 3D images; 2D arrays and cubes are layered 2D images
+        // Dimensions: volumes are 3D images; 2D arrays and cubes are layered 2D images
         // (cubes additionally need the cube-compatibility flag).
         const uint32_t slices = TextureSlices(d);
         imageInfo.imageType = d.dimension == TextureViewDimension::D3 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
@@ -704,13 +713,13 @@ namespace rhi::Vk {
 
         if (Any(d.usage & (TextureUsage::Sampled | TextureUsage::RenderTarget | TextureUsage::DepthStencil | TextureUsage::Storage))) {
             // the attachment / sampled view carries the stencil aspect too for stencil formats, so
-            // the M0 stencil test can write stencil bits through the same depth view (both the
+            // the stencil test can write stencil bits through the same depth view (both the
             // depth and the stencil attachment of dynamic rendering point at it)
             const vk::ImageAspectFlags aspect = depth
                 ? (HasStencilVk(rec.format) ? (vk::ImageAspectFlagBits::eDepth | vk::ImageAspectFlagBits::eStencil)
                                             : vk::ImageAspectFlagBits::eDepth)
                 : vk::ImageAspectFlagBits::eColor;
-            // M0: the view type follows the dimension (cube arrays view multiple cubes at once).
+            // The view type follows the dimension (cube arrays view multiple cubes at once).
             vk::ImageViewType viewType = vk::ImageViewType::e2D;
             uint32_t viewLayers = 1;
             switch (d.dimension) {
@@ -745,7 +754,7 @@ namespace rhi::Vk {
     std::vector<std::byte> VulkanDevice::ReadBufferSync(BufferHandle h, uint64_t offset, uint64_t size) {
         BufferRec* rec = m_buffers.Get(h);
         if (!rec || !rec->mapped) return {}; // validation reports bad handles / missing caps; GpuOnly buffers have no mapping
-        // Phase 0: the caller's copies into this buffer may still sit in the open upload batch
+        // The caller's copies into this buffer may still sit in the open upload batch
         // (CopyBuffer records into the same ONE batch as uploads). Flush it blocking here so
         // the read observes the copy — the read is the one place the blocking semantic is the
         // contract (GPU -> CPU must be visible when ReadBufferSync returns).
@@ -783,7 +792,7 @@ namespace rhi::Vk {
         return s;
     }
 
-    // Phase 7 diagnostics: one line per live GPU object, in pool-index order. The ValidationDevice
+    // Diagnostics: one line per live GPU object, in pool-index order. The ValidationDevice
     // decorator feeds these strings into the leak report, so a clean teardown must leave the list
     // empty. Mirrors GetStats(): the pools visit live slots only.
     std::vector<std::string> VulkanDevice::DescribeLiveResources() const {
@@ -849,11 +858,11 @@ namespace rhi::Vk {
         rec.format = format;
         rec.external = true;
         rec.presentable = presentable;
-        rec.subresources.Init(desc.mipLevels, TextureSlices(desc)); // Phase 0: swapchain images track per-mip too
+        rec.subresources.Init(desc.mipLevels, TextureSlices(desc)); // Swapchain images track per-mip too
         return m_textures.Allocate(std::move(rec));
     }
 
-    // ---- M0: query pools ---------------------------------------------------------------------------
+    // Query pools
     QueryPoolHandle VulkanDevice::CreateQueryPool(const QueryPoolDesc& d) {
         if (d.capacity == 0) return {}; // validation reports why; the raw device just refuses
         vk::QueryPoolCreateInfo info{};
@@ -884,7 +893,7 @@ namespace rhi::Vk {
         if (!rec || firstQuery >= rec->desc.capacity) return {};
         const uint32_t n = count ? std::min(count, rec->desc.capacity - firstQuery) : rec->desc.capacity - firstQuery;
         std::vector<uint64_t> out(n, 0);
-        // Phase 0: the writes may still be in the open upload-batch command buffer — flush it
+        // The writes may still be in the open upload-batch command buffer — flush it
         // (blocking) so the pool's writes were actually submitted before eWait reads them.
         FlushUploadBatch(/*blockUntilDone=*/true);
         if (rec->desc.kind == QueryKind::PipelineStatistics) {
@@ -1005,7 +1014,7 @@ namespace rhi::Vk {
         rec.module = vk::raii::ShaderModule(m_context->GetDevice(), info);
         rec.entryPoint = d.entryPoint ? d.entryPoint : "main";
         rec.inputsKnown = SpirvEntryInputLocations(spirv, rec.entryPoint, rec.inputLocations);
-        // Phase 1: specialization constants — one packed 32-bit slot per entry, sequential
+        // Specialization constants — one packed 32-bit slot per entry, sequential
         // offsets. The SpecializationInfo's pointers go into the record's own vectors, which
         // live as long as the shader handle does (pipeline creation copies by value).
         if (!d.constants.empty()) {
@@ -1032,12 +1041,6 @@ namespace rhi::Vk {
     }
 
     BindLayoutHandle VulkanDevice::CreateBindLayout(const BindLayoutDesc& d) {
-        for (const BindingDesc& b : d.bindings) {
-            if (b.type == BindingType::StorageTexture) {
-                RHI_LOG_ERROR("Vulkan RHI: bind layout '{}' declares a storage texture; not implemented on Vulkan yet (caps.storageTextures is false)", d.name ? d.name : "");
-                return {};
-            }
-        }
         std::vector<vk::Sampler> immutable;
         immutable.reserve(d.bindings.size()); // pointers into it go into the create info: it must not reallocate
         std::vector<vk::DescriptorSetLayoutBinding> bindings;
@@ -1048,10 +1051,10 @@ namespace rhi::Vk {
             vk::DescriptorSetLayoutBinding binding{};
             binding.binding = b.binding;
             binding.descriptorType = ToVk(b.type, b.dynamicOffset);
-            binding.descriptorCount = b.count ? b.count : 1u; // Phase 2: declared array size
+            binding.descriptorCount = b.count ? b.count : 1u; // Declared array size
             binding.stageFlags = ToVk(b.visibility);
             binding.pImmutableSamplers = nullptr;
-            // Phase 2 (bindless): the descriptor-indexing flags need caps.bindless (the device
+            // The descriptor-indexing flags need caps.bindless (the device
             // enabled the whole feature group or none of it).
             vk::DescriptorBindingFlags flags{};
             if (b.updateAfterBind || b.partiallyBound || b.variableCount) {
@@ -1088,7 +1091,7 @@ namespace rhi::Vk {
         vk::DescriptorSetLayoutCreateInfo info{};
         info.bindingCount = static_cast<uint32_t>(bindings.size());
         info.pBindings = bindings.data();
-        // Phase 2: the binding flags ride the pNext chain (all eNone when nothing is bindless)
+        // The binding flags ride the pNext chain (all eNone when nothing is bindless)
         vk::DescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
         flagsInfo.bindingCount = static_cast<uint32_t>(bindingFlags.size());
         flagsInfo.pBindingFlags = bindingFlags.data();
@@ -1105,7 +1108,7 @@ namespace rhi::Vk {
             if (!l) return {};
             sets.push_back(*l->layout);
         }
-        // M0: native push constants — one VkPushConstantRange per declared RHI range.
+        // Native push constants — one VkPushConstantRange per declared RHI range.
         std::vector<vk::PushConstantRange> pushRanges;
         for (const auto& r : d.pushConstants)
             pushRanges.push_back(vk::PushConstantRange{ToVk(r.stages), r.offset, r.size});
@@ -1132,7 +1135,8 @@ namespace rhi::Vk {
     // rewritten every frame, alive until the device dies.
     vk::raii::DescriptorPool VulkanDevice::MakeDescriptorPool(bool freeable, bool updateAfterBind) {
         const uint32_t perType = kSetsPerPool * kMaxBindingsPerGroup;
-        std::array<vk::DescriptorPoolSize, 6> sizes{{
+        std::array<vk::DescriptorPoolSize, 7> sizes{{
+            {vk::DescriptorType::eStorageImage, perType},
             {vk::DescriptorType::eUniformBuffer, perType},
             {vk::DescriptorType::eUniformBufferDynamic, perType},
             {vk::DescriptorType::eStorageBuffer, perType},
@@ -1149,7 +1153,7 @@ namespace rhi::Vk {
         return vk::raii::DescriptorPool(m_context->GetDevice(), poolInfo);
     }
 
-    // Phase 2: a set for an update-after-bind layout (the global texture/buffer tables). The
+    // A set for an update-after-bind layout (the global texture/buffer tables). The
     // variable-count allocate info narrows the variable binding's array to what the caller
     // actually fills (variableEntries; 0 = the declared maximum from the layout).
     vk::DescriptorSet VulkanDevice::AllocateBindlessSet(vk::DescriptorSetLayout layout, BindGroupRec& rec,
@@ -1264,7 +1268,7 @@ namespace rhi::Vk {
         const BindLayoutRec* layout = m_bindLayouts.Get(d.layout);
         if (!layout) return {};
 
-        // Phase 2: validate EVERYTHING before allocating the set (a bindless set cannot be
+        // Validate EVERYTHING before allocating the set (a bindless set cannot be
         // freed individually, so an entry error must never reach the allocation).
         const uint32_t variableEntries = d.variableCountEntries
             ? d.variableCountEntries
@@ -1324,7 +1328,7 @@ namespace rhi::Vk {
             vk::WriteDescriptorSet write{};
             write.dstSet = set;
             write.dstBinding = e.binding;
-            write.dstArrayElement = e.arrayElement; // Phase 2: the element of the binding's array
+            write.dstArrayElement = e.arrayElement; // The element of the binding's array
             write.descriptorType = ToVk(bd->type, bd->dynamicOffset);
             write.descriptorCount = 1;
             switch (bd->type) {
@@ -1344,8 +1348,17 @@ namespace rhi::Vk {
                     write.pImageInfo = &imageInfos[i];
                     break;
                 }
-                case BindingType::StorageTexture:
-                    return fail(); // refused at the layout
+                case BindingType::StorageTexture: {
+                    const TextureRec* t = m_textures.Get(e.texture);
+                    if (!t || !t->view || t->desc.mipLevels != 1 || e.mipLevel != 0) {
+                        RHI_LOG_ERROR("Vulkan RHI: a storage texture binding needs a single-mip texture");
+                        return fail();
+                    }
+                    imageInfos[i] = vk::DescriptorImageInfo{vk::Sampler{}, t->view, vk::ImageLayout::eGeneral};
+                    write.pImageInfo = &imageInfos[i];
+                    rec.storageTextures.push_back(e.texture);
+                    break;
+                }
                 case BindingType::Sampler: {
                     if (bd->staticSampler) continue; // immutable: baked into the layout, nothing to write
                     const SamplerRec* s = m_samplers.Get(e.sampler);
@@ -1369,7 +1382,7 @@ namespace rhi::Vk {
         const ShaderRec* fs = d.fragment ? m_shaders.Get(d.fragment) : nullptr;
         const PipelineLayoutRec* layout = m_pipelineLayouts.Get(d.layout);
         if (!vs || !layout || (d.fragment && !fs)) return {};
-        // Phase 1: the async compile worker also calls in here — the pipeline cache is
+        // The async compile worker also calls in here — the pipeline cache is
         // host-external-sync, so creations serialize (the compile happens off the frame thread).
         std::lock_guard<std::mutex> guard(m_pipelineCacheMutex);
 
@@ -1378,14 +1391,14 @@ namespace rhi::Vk {
         vertStage.stage = vk::ShaderStageFlagBits::eVertex;
         vertStage.module = *vs->module;
         vertStage.pName = vs->entryPoint.c_str();
-        vertStage.pSpecializationInfo = vs->specInfo.mapEntryCount ? &vs->specInfo : nullptr; // Phase 1
+        vertStage.pSpecializationInfo = vs->specInfo.mapEntryCount ? &vs->specInfo : nullptr;
         stages.push_back(vertStage);
         if (fs) {
             vk::PipelineShaderStageCreateInfo fragStage{};
             fragStage.stage = vk::ShaderStageFlagBits::eFragment;
             fragStage.module = *fs->module;
             fragStage.pName = fs->entryPoint.c_str();
-            fragStage.pSpecializationInfo = fs->specInfo.mapEntryCount ? &fs->specInfo : nullptr; // Phase 1
+            fragStage.pSpecializationInfo = fs->specInfo.mapEntryCount ? &fs->specInfo : nullptr;
             stages.push_back(fragStage);
         }
 
@@ -1412,7 +1425,7 @@ namespace rhi::Vk {
         inputAssembly.topology = ToVk(d.primitive.topology);
 
         std::vector<vk::DynamicState> dynamicStates = {vk::DynamicState::eViewport, vk::DynamicState::eScissor};
-        // RHI-V3 ("extended dynamic state where useful"): the dynamic stencil reference needs
+        // The dynamic stencil reference needs
         // core 1.3 or VK_EXT_extended_dynamic_state — on a 1.0/1.1 device without the extension
         // the pipeline's static value stays (SetStencilReference keeps it).
         if (m_hasExtendedDynamicState) dynamicStates.push_back(vk::DynamicState::eStencilReference);
@@ -1501,7 +1514,7 @@ namespace rhi::Vk {
         info.renderPass = nullptr;
         info.pNext = &rendering;
         if (!m_dynamicRendering) {
-            // RHI-V3: the render-pass tier needs a (compatible) VkRenderPass on the pipeline.
+            // The render-pass tier needs a (compatible) VkRenderPass on the pipeline.
             // The canonical Clear/Store spelling of the desc's attachment configuration is
             // compatible with every execution pass of the same formats/samples (ops are not
             // part of render-pass compatibility).
@@ -1540,7 +1553,7 @@ namespace rhi::Vk {
         stage.stage = vk::ShaderStageFlagBits::eCompute;
         stage.module = *cs->module;
         stage.pName = cs->entryPoint.c_str();
-        stage.pSpecializationInfo = cs->specInfo.mapEntryCount ? &cs->specInfo : nullptr; // Phase 1
+        stage.pSpecializationInfo = cs->specInfo.mapEntryCount ? &cs->specInfo : nullptr;
         std::lock_guard<std::mutex> guard(m_pipelineCacheMutex); // the async worker shares this cache
 
         vk::ComputePipelineCreateInfo info{};
@@ -1554,7 +1567,7 @@ namespace rhi::Vk {
         return m_computePipelines.Allocate(std::move(rec));
     }
 
-    // ------------------------------------------------------------------------------------------------- frames
+    // frames
     std::unique_ptr<ICommandList> VulkanDevice::CreateCommandList() { return std::make_unique<VulkanCommandList>(*this); }
 
     std::unique_ptr<ICommandList> VulkanDevice::CreateCommandList(QueueType queue) {
@@ -1588,7 +1601,7 @@ namespace rhi::Vk {
         if (!GuardLoss("frame fence wait", [&] { (void)m_context->GetDevice().waitForFences(*m_frameFences[slot], vk::True, UINT64_MAX); })) return;
         RecycleTransientGroups(slot); // the GPU is done with this slot: its transient bind groups die in bulk
         m_inflight[slot].clear();     // those command buffers have finished
-        // Phase 3: the slot's transient TEXTURES die with the same fence, then the slot's
+        // The slot's transient TEXTURES die with the same fence, then the slot's
         // linear VMA pool resets - the same memory serves the next cycle (aliasing by reuse).
         ResetTransientMemoryPool(slot);
         // The fence of this slot was just waited on: the GPU has finished every frame up to
@@ -1596,7 +1609,7 @@ namespace rhi::Vk {
         m_deferred.AdvanceFrame();
         if (m_deferred.Frame() >= kFramesInFlight) m_deferred.CollectCompleted(m_deferred.Frame() - kFramesInFlight);
 
-        // Phase 0: the previous frame's upload batch rides from here — ONE upload submit per
+        // The previous frame's upload batch rides from here — ONE upload submit per
         // frame, fence-tracked (its ring space retires below once the fence is waited on).
         // The frame-slot fence above guarantees every submit of frame (this - kFramesInFlight)
         // has completed, so the ring space of those batches is reusable exactly now.
@@ -1617,12 +1630,12 @@ namespace rhi::Vk {
         }
     }
 
-    // ---- Phase 0: the persistent staging ring + the one-per-frame upload batch --------------------------------
+    // The persistent staging ring + the one-per-frame upload batch
     // StageWrite: carve ring space for `size` bytes, memcpy into it, flush (non-coherent host
     // memory). Blocks are 1 MiB host-mapped VMA buffers; a write larger than a whole block gets
     // a dedicated oversized block appended (never blocks, never fails).
     std::tuple<void*, vk::Buffer, vk::DeviceSize> VulkanDevice::StageWrite(const void* data, vk::DeviceSize size) {
-        // Phase 1: resource creation may come from WORKER threads — the ring carve and the
+        // Resource creation may come from WORKER threads — the ring carve and the
         // host write serialize here (see m_uploadMutex in VulkanDevice.hpp).
         std::lock_guard<std::mutex> guard(m_uploadMutex);
         VmaAllocator vma = m_context->GetVmaAllocator();
@@ -1673,7 +1686,7 @@ namespace rhi::Vk {
     // The batch's command buffer: allocated from the TRANSFER pool when the dedicated family
     // exists (uploads leave the graphics queue alone), else the graphics creator pool.
     const vk::raii::CommandBuffer& VulkanDevice::UploadCommand() {
-        // Phase 1: worker threads record their copies into the shared batch buffer — the
+        // Worker threads record their copies into the shared batch buffer — the
         // begin/allocation is serialized (the RETURNED buffer's recording callers already hold
         // this lock through the StageWrite-then-record sequence in CreateBuffer/CreateTexture).
         std::lock_guard<std::mutex> guard(m_uploadMutex);
@@ -1821,7 +1834,7 @@ namespace rhi::Vk {
 
         const SubmitPlan plan = PlanSubmit({finished->touchesPresentable, m_acquire.pending, m_acquire.renderFinishedSignalled});
         if (plan.blocking) {
-            // Phase 0: the one-off path keeps its "done when this returns" contract but waits a
+            // The one-off path keeps its "done when this returns" contract but waits a
             // per-submit FENCE (never the whole queue's waitIdle): submit + waitForFences.
             // It submits with plain SubmitInfo — no timeline wait rides it — so join the upload
             // handoff on the HOST first: the early non-presenting frames drew here and sampled
@@ -1845,7 +1858,7 @@ namespace rhi::Vk {
         const uint32_t slot = Slot();
 
         if (m_context->HasTimelineSemaphore()) {
-            // Phase 1: the whole frame path goes through SubmitInfo2 so the compute submits can
+            // The whole frame path goes through SubmitInfo2 so the compute submits can
             // order themselves by TIMELINE VALUE instead of binary semaphores: this submit waits
             // every pending compute value, then signals the frame's own value (ReleaseTimeline's)
             // — the host can join the frame with VulkanContext::WaitTimeline(frameValue).
@@ -1910,7 +1923,7 @@ namespace rhi::Vk {
                 waits.push_back(*m_acquireSemaphores[slot]);
                 waitStages.push_back(vk::PipelineStageFlagBits::eColorAttachmentOutput);
             }
-            // R1 async compute: the graphics submit waits (all commands) on every semaphore the
+            // Async compute: the graphics submit waits (all commands) on every semaphore the
             // async-compute queue signalled since the last frame submit - cross-queue ordering
             // without serializing the work on the host.
             for (vk::Semaphore done : m_computeDonePending) {
@@ -1944,7 +1957,7 @@ namespace rhi::Vk {
         m_inflight[slot].push_back(std::move(finished->commandBuffer)); // freed once this slot's fence has been waited on
     }
 
-    // ---- Phase 1: parallel recording, deterministic submit order --------------------------------
+    // Parallel recording, deterministic submit order
     // N lists recorded on worker threads arrive as ONE queue submission whose command-buffer
     // order is exactly the vector's order: no other submit can slip between them, so the GPU
     // executes the batch in a deterministic order regardless of which thread finished when.
@@ -2087,7 +2100,7 @@ namespace rhi::Vk {
         return true;
     }
 
-    // R1 async compute: submits to the dedicated compute family; the next graphics submit
+    // Async compute: submits to the dedicated compute family; the next graphics submit
     // waits on the signalled semaphore (cross-queue ordering). Without a dedicated family
     // this serializes into Submit - the same behavior GL and WebGPU always have.
     void VulkanDevice::SubmitToQueue(ICommandList& commands, QueueType queue) {
@@ -2102,7 +2115,7 @@ namespace rhi::Vk {
         if (m_deviceLost) return; // the recorded work is dropped with the list; nothing can run on a dead device
 
         if (m_context->HasTimelineSemaphore()) {
-            // Phase 1: signal the DEVICE TIMELINE at a unique value above the frame values. The
+            // Signal the DEVICE TIMELINE at a unique value above the frame values. The
             // next frame-path submit (Submit / SubmitBatch) waits this pending value before its
             // commands run - cross-queue ordering with no binary-semaphore recycling, and the
             // host can additionally join any value with VulkanContext::WaitTimeline.
@@ -2148,7 +2161,7 @@ namespace rhi::Vk {
     void VulkanDevice::SubmitEmpty() {
         const uint32_t slot = Slot();
         if (m_context->HasTimelineSemaphore()) {
-            // Phase 1: an empty frame still orders pending async-compute timeline values (the
+            // An empty frame still orders pending async-compute timeline values (the
             // compute work of frame N must be done before frame N+1's reads, frame fence or not)
             // and keeps the frame timeline advancing for the host join.
             std::vector<vk::SemaphoreSubmitInfo> waits;
@@ -2208,7 +2221,7 @@ namespace rhi::Vk {
         m_acquire.renderFinishedSignalled = true;
     }
 
-    // Phase 3 (VRAM budget): the driver's own accounting through VMA's memory-budget
+    // The driver's own accounting through VMA's memory-budget
     // extension support. Zeros when the device lacks VK_EXT_memory_budget (caps.memoryBudget).
     IDevice::MemoryBudget VulkanDevice::GetMemoryBudget() const {
         IDevice::MemoryBudget out;
@@ -2222,7 +2235,7 @@ namespace rhi::Vk {
         return out;
     }
 
-    // ---- Phase 3: transient memory pools (aliasing by reuse) -----------------------------------
+    // Transient memory pools (aliasing by reuse)
     // One bump-allocated VMA pool per frame slot (LINEAR algorithm: in-order carve, whole-pool
     // reset). Every CreateTransientTexture of a frame carves from its slot's pool; when the
     // slot's fence is waited on the textures die and the pool resets in one call - the SAME
@@ -2328,7 +2341,7 @@ namespace rhi::Vk {
         slot.bytes = 0;
     }
 
-    // Phase 3: the frame-path half of WaitIdle - wait every frame-slot fence and clear the
+    // The frame-path half of WaitIdle - wait every frame-slot fence and clear the
     // in-flight command buffers, but do NOT flush upload batches or deferred destroys. This is
     // the exact condition swapchain retirement needs ("no frame still uses the old images")
     // without stalling the transfer queue or the deferred-deletion schedule.

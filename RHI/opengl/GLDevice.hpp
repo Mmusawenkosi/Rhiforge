@@ -36,7 +36,7 @@ namespace rhi::Gl {
     //     the GLSL sources for `layout(std140) uniform NAME { ... }` blocks and
     //     `uniform sampler2D NAME;` declarations, in declaration order: the K-th UBO block of the
     //     sources is the K-th UniformBuffer binding of the pipeline layout (same for samplers),
-    //     exactly the reflection the .tshader pack will formalize in Phase 7.
+    //     exactly the reflection the .tshader pack formalizes.
     //   * GL objects are destroyed immediately on Destroy(): the GL spec deletes an in-use object
     //     only once nothing references it, so no deferred queue is needed (FramesInFlight() == 1).
     // Entry points above the 3.3 / ES 3.0 baseline, loaded at device creation (null = unsupported;
@@ -49,12 +49,12 @@ namespace rhi::Gl {
         Fn_MemoryBarrier memoryBarrier = nullptr;
         Fn_GetProgramResourceIndex getProgramResourceIndex = nullptr;
         Fn_ShaderStorageBlockBinding shaderStorageBlockBinding = nullptr;
-        // Phase 4 (context-loss polling) and Phase 6 (KHR_debug).
+        // Context-loss polling and KHR_debug.
         Fn_PushDebugGroup pushDebugGroup = nullptr;
         Fn_PopDebugGroup popDebugGroup = nullptr;
         Fn_ObjectLabel objectLabel = nullptr;
         Fn_GetGraphicsResetStatus getGraphicsResetStatus = nullptr;
-        // M0: query objects (GL 3.3 core; null on the ES 3.0 baseline).
+        // Query objects (GL 3.3 core; null on the ES 3.0 baseline).
         Fn_GenQueries genQueries = nullptr;
         Fn_DeleteQueries deleteQueries = nullptr;
         Fn_QueryCounter queryCounter = nullptr;
@@ -100,7 +100,7 @@ namespace rhi::Gl {
         void Destroy(ComputePipelineHandle h) override { Retire(m_computePipelines, h); }
         void Destroy(QueryPoolHandle h) override { Retire(m_queryPools, h); }
 
-        // M0: query pools. Timestamps are glQueryCounter(GL_TIMESTAMP) — GL 3.3 core, the exact
+        // Query pools. Timestamps are glQueryCounter(GL_TIMESTAMP) — GL 3.3 core, the exact
         // point-write WriteTimestamp means. Pipeline statistics have no GL equivalent
         // (caps.pipelineStatistics stays false; validation refuses such a pool's creation).
         QueryPoolHandle CreateQueryPool(const QueryPoolDesc& desc) override;
@@ -109,10 +109,11 @@ namespace rhi::Gl {
 
         void WriteBuffer(BufferHandle, uint64_t offset, std::span<const std::byte> data) override;
         void WriteTexture(TextureHandle, std::span<const std::byte> data) override;
+        void WriteTextureMip(TextureHandle, uint32_t mip, std::span<const std::byte> data) override;
         std::vector<std::byte> ReadBufferSync(BufferHandle buffer, uint64_t offset = 0, uint64_t size = 0) override;
         DeviceStats GetStats() const override;
 
-        // ---- Phase 4: loss / leak diagnostics --------------------------------------------------------
+        // Loss / leak diagnostics
         // GL context loss (a driver reset): BeginFrame polls glGetGraphicsResetStatus when the
         // extension is present; a reset turns into the same sticky-loss contract as the other
         // backends (frames skipped until the renderer is rebuilt).
@@ -130,17 +131,17 @@ namespace rhi::Gl {
 
         uint32_t FramesInFlight() const override { return 1; }
         uint64_t FrameIndex() const override { return m_frameIndex; }
-        bool IsEsClass() const override { return m_gles; } // R4: the ES-class caps rule (IDevice)
+        bool IsEsClass() const override { return m_gles; } // The ES-class caps rule (IDevice)
 
-        // ---- backend-internal (command list, swapchain, UI backend) ----------------------------------
+        // backend-internal (command list, swapchain, UI backend)
         NativeWindow& GetWindow() const { return m_window; }
         GLStateCache& State() { return m_state; }
         bool IsGLES() const { return m_gles; }
-        // Phase 6: KHR_debug entry points (null when the extension is absent).
+        // KHR_debug entry points (null when the extension is absent).
         Fn_PushDebugGroup PushDebugGroupFn() const { return m_glPushDebugGroup; }
         Fn_PopDebugGroup PopDebugGroupFn() const { return m_glPopDebugGroup; }
         Fn_ObjectLabel ObjectLabelFn() const { return m_glObjectLabel; }
-        // M0: the point-write the command list replays WriteTimestamp with.
+        // The point-write the command list replays WriteTimestamp with.
         Fn_QueryCounter QueryCounterFn() const { return m_glQueryCounter; }
 
         struct BufferRec {
@@ -189,15 +190,15 @@ namespace rhi::Gl {
             GLStateCache::Pipeline state; // the block SetPipeline diffs against the cache
             std::vector<SlotEntry> slots; // the pipeline layout flattened onto GL slots
             std::vector<VertexLayout> vertexLayouts; // for the VAO cache
-            bool hasPushBlock = false; // M0: the program declares the TitanPush block (kPushBindingGL)
+            bool hasPushBlock = false; // The program declares the TitanPush block (kPushBindingGL)
         };
         // Compute pipelines share the program/slot model (no raster / vertex block).
         struct ComputePipelineRec {
             GLuint program = 0;
             std::vector<SlotEntry> slots;
-            bool hasPushBlock = false; // M0: dispatches bind the emulated TitanPush ring as draws do
+            bool hasPushBlock = false; // Dispatches bind the emulated TitanPush ring as draws do
         };
-        // M0: one GL query object per slot of a timestamps pool.
+        // One GL query object per slot of a timestamps pool.
         struct QueryPoolRec {
             QueryPoolDesc desc;
             std::vector<GLuint> queries; // one GL query per slot
@@ -214,7 +215,7 @@ namespace rhi::Gl {
         BindLayoutRec* GetBindLayout(BindLayoutHandle h) { return m_bindLayouts.Get(h); }
         PipelineLayoutRec* GetPipelineLayout(PipelineLayoutHandle h) { return m_pipelineLayouts.Get(h); }
 
-        // ---- the dynamically loaded entry points above the 3.3 baseline (null when unsupported) ----
+        // the dynamically loaded entry points above the 3.3 baseline (null when unsupported)
         // The command list reads these for indirect draws and compute dispatches; caps reports
         // false when a pointer is missing, so a null call can never happen through the RHI.
         Fn_DrawArraysIndirect DrawArraysIndirectFn() const { return m_glDrawArraysIndirect; }
@@ -225,18 +226,18 @@ namespace rhi::Gl {
         uint32_t GlMajor() const { return m_glMajor; }
         uint32_t GlMinor() const { return m_glMinor; }
 
-        // ---- VAO cache: (pipeline, vertex buffers, index buffer) -> one configured VAO ----------------
+        // VAO cache: (pipeline, vertex buffers, index buffer) -> one configured VAO
         // GL captures vertex attrib pointers AND the element buffer binding in the VAO, so a mesh
         // drawn with a pipeline gets one VAO, configured on first use and reused after.
         GLuint VaoFor(PipelineHandle pipeline, const std::vector<BufferHandle>& vertex, BufferHandle index);
 
-        // ---- FBO cache: offscreen render-pass attachments -> one framebuffer -------------------------
+        // FBO cache: offscreen render-pass attachments -> one framebuffer
         // The window's default framebuffer cannot be attached to an FBO, so passes into the
         // swapchain's back buffer render directly (binding 0). Every other attachment set gets an
         // FBO, created on first use and reused while the same textures are attached.
         GLuint FboFor(const std::vector<TextureHandle>& colors, TextureHandle depth);
 
-        // M0 push constants: the streaming uniform buffer the emulated TitanPush block reads
+        // Push constants: the streaming uniform buffer the emulated TitanPush block reads
         // (256-byte slots, written by SetPushConstants at replay, bound at kPushBindingGL).
         GLuint PushRing();
 
@@ -284,14 +285,14 @@ namespace rhi::Gl {
         bool AssignProgramSlots(GLuint program, const PipelineLayoutRec* layout, const std::vector<std::string>& sources,
                                 std::vector<SlotEntry>& outSlots);
 
-        // M0 push constants: the streaming uniform buffer the emulated TitanPush block reads
+        // Push constants: the streaming uniform buffer the emulated TitanPush block reads
         // (256-byte slots, written by SetPushConstants at replay, bound at kPushBindingGL).
         // (declaration moved next to FboFor: the command list calls it)
         GLuint m_pushRing = 0;
 
         NativeWindow& m_window;
         bool m_gles = false;
-        bool m_contextLost = false;     // Phase 4: a GL driver reset was seen (sticky)
+        bool m_contextLost = false;     // A GL driver reset was seen (sticky)
         uint32_t m_glMajor = 0, m_glMinor = 0;
         uint64_t m_frameIndex = 0;
         DeviceCaps m_caps;
@@ -302,11 +303,11 @@ namespace rhi::Gl {
         Fn_MemoryBarrier m_glMemoryBarrier = nullptr;
         Fn_GetProgramResourceIndex m_glGetProgramResourceIndex = nullptr;
         Fn_ShaderStorageBlockBinding m_glShaderStorageBlockBinding = nullptr;
-        // Phase 6: KHR_debug entry points (null on GLES 3.0 / WebGL2 without the extension).
+        // KHR_debug entry points (null on GLES 3.0 / WebGL2 without the extension).
         Fn_PushDebugGroup m_glPushDebugGroup = nullptr;
         Fn_PopDebugGroup m_glPopDebugGroup = nullptr;
         Fn_ObjectLabel m_glObjectLabel = nullptr;
-        // Phase 4: glGetGraphicsResetStatus (ARB_robustness / GLES); null = no loss detection.
+        // glGetGraphicsResetStatus (ARB_robustness / GLES); null = no loss detection.
         Fn_GetGraphicsResetStatus m_glGetGraphicsResetStatus = nullptr;
 
         HandlePool<BufferTag, BufferRec> m_buffers;
@@ -319,7 +320,7 @@ namespace rhi::Gl {
         HandlePool<PipelineTag, PipelineRec> m_pipelines;
         HandlePool<ComputePipelineTag, ComputePipelineRec> m_computePipelines;
         HandlePool<QueryPoolTag, QueryPoolRec> m_queryPools;
-        // M0: query entry points (GL 3.3 core; null keeps caps.timestampQueries false)
+        // Query entry points (GL 3.3 core; null keeps caps.timestampQueries false)
         Fn_GenQueries m_glGenQueries = nullptr;
         Fn_DeleteQueries m_glDeleteQueries = nullptr;
         Fn_QueryCounter m_glQueryCounter = nullptr;

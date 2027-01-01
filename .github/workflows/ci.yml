@@ -1,4 +1,4 @@
-# Roadmap 2.5: GCC, Clang and MSVC builds, sanitizers, lavapipe tests, D3D12 on WARP.
+# GCC, Clang and MSVC builds, sanitizers, lavapipe tests, D3D12 on WARP.
 name: ci
 on: [push, pull_request]
 env:
@@ -32,7 +32,7 @@ jobs:
         run: |
           export VK_DRIVER_FILES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)
           export TITAN_VK_SYNC_VALIDATION=1 TITAN_EXPECT_DEVICE=llvmpipe
-          build/bin/VulkanBackendTests 2>&1 | tee lavapipe-tests.log
+          build/bin/VulkanTests 2>&1 | tee lavapipe-tests.log
           build/bin/testbed --test all --backend vulkan --out lavapipe-golden 2>&1 | tee lavapipe-golden.log
           for log in lavapipe-tests.log lavapipe-golden.log; do
             grep -q "synchronization validation enabled" $log || { echo "$log: no synchronization validation"; exit 1; }
@@ -63,7 +63,7 @@ jobs:
           TITAN_D3D12_WARP: "1"
           TITAN_D3D12_REQUIRE_DEBUG: "1"
           TITAN_EXPECT_DEVICE: Microsoft Basic Render Driver
-        run: build\bin\Release\D3D12SmokeTests.exe
+        run: build\bin\Release\D3D12Tests.exe
 
   sanitizers:
     strategy:

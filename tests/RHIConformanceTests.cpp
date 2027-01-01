@@ -1,20 +1,13 @@
-// ===============================================================================================
-//  Phase 2, tasks 5 + 6 of the Production-Readiness plan: the backend conformance suite and the
+//  The backend conformance suite and the
 //  negative tests.
 //
-//  ONE set of tests written against IDevice, parameterised over every backend the binary
-//  contains. In this build that is the Null backend (always) and the real OpenGL backend against
-//  the recording FakeGL (no GPU needed — the conformance of the GL TRANSLATION is checked: the
-//  GL calls the fake records are asserted where the GPU result matters, the pure-RHI rules are
-//  asserted everywhere). The same suite runs unchanged on the hardware lab (Vulkan, real GL,
-//  WebGPU through Dawn) — the runners there plug a real IDevice into Conformance::RunAll().
+//  Written against IDevice only. This build runs it on the Null backend (no GPU needed).
 //
-//  Coverage required by the plan: resource creation limits, format support versus Caps, buffer
+//  Coverage: resource creation limits, format support versus Caps, buffer
 //  and texture upload and readback, dynamic offsets, clear and load ops, blend state, sampler
 //  state, indirect draws and compute where supported. Negative tests: invalid descriptors,
 //  mismatched layouts and destroyed handles must produce an error and an invalid handle, never
 //  undefined behaviour — Validation.cpp is the enforcement point (throwOnValidationError).
-// ===============================================================================================
 
 #include <algorithm>
 #include <cstring>
@@ -34,7 +27,7 @@ namespace {
 using namespace rhi;
 
 // The suite is backend-agnostic: it only talks to IDevice. The fixture provides one validated
-// device per backend (Null here; the GL-fake instantiation follows below).
+// device per backend (Null here).
 class ConformanceSuite : public ::testing::Test {
     protected:
     DeviceConfig MakeConfig() {
@@ -47,7 +40,7 @@ class ConformanceSuite : public ::testing::Test {
 
     // Builds a minimal quad pipeline against `target`/`depth`, in the backend's shader language.
     PipelineHandle QuadPipeline(IDevice& device, Format target, Format depth = Format::Undefined) {
-        const bool gles = device.GetAPI() == GraphicsAPI::OpenGL; // the fake compiles GLSL either way
+        const bool gles = device.GetAPI() == GraphicsAPI::OpenGL;
         const char* vsSrc = "#version 330 core\n"
                             "layout(location = 0) in vec2 aPos;\n"
                             "out vec2 vUV;\n"
@@ -92,7 +85,7 @@ class ConformanceSuite : public ::testing::Test {
     }
 };
 
-// ---- task 5: resource creation limits ----------------------------------------------------------
+// Resource creation limits
 
 TEST_F(ConformanceSuite, ResourceCreationLimits) {
     auto device = CreateDevice(GraphicsAPI::None, MakeConfig(), nullptr);
@@ -105,7 +98,7 @@ TEST_F(ConformanceSuite, ResourceCreationLimits) {
     BindLayoutDesc over;
     over.bindings.push_back({kMaxBindingsPerGroup, BindingType::UniformBuffer, ShaderStage::Vertex, false, {}});
     const BindLayoutHandle badLayout = device->CreateBindLayout(over);
-    EXPECT_FALSE(badLayout); // invalid handle, never UB (task 6)
+    EXPECT_FALSE(badLayout); // invalid handle, never UB
 
     BindLayoutDesc tooMany;
     for (uint32_t i = 0; i <= kMaxBindingsPerGroup; ++i) tooMany.bindings.push_back({i % kMaxBindingsPerGroup, BindingType::UniformBuffer, ShaderStage::Vertex, false, {}});
@@ -126,18 +119,17 @@ TEST_F(ConformanceSuite, ResourceCreationLimits) {
     EXPECT_FALSE(device->CreateTexture(tz));
 }
 
-// ---- task 5: caps honesty (format support versus Caps) -----------------------------------------
+// Caps honesty (format support versus Caps)
 
 TEST_F(ConformanceSuite, FormatSupportVersusCaps) {
     auto device = CreateDevice(GraphicsAPI::None, MakeConfig(), nullptr);
     ASSERT_TRUE(device);
     const DeviceCaps& caps = device->GetCaps();
 
-    // What the plan means by "format support versus Caps": a format the backend does not
+    // What we mean by "format support versus Caps": a format the backend does not
     // support must be refused at creation with an invalid handle (not render garbage later).
     // The Null backend accepts every RHI format (it renders nothing), so the assertion here is
-    // the RULE, exercised on the GL fake below with a real refusal (multisample on the fake
-    // GLDevice refuses) and on the lab GPUs with the real drivers.
+    // the rule.
     for (Format f : {Format::RGBA8Unorm, Format::BGRA8Unorm, Format::RGBA16Float, Format::RG16Float,
                      Format::R11G11B10Float, Format::Depth32Float}) {
         TextureDesc td; td.width = 8; td.height = 8; td.format = f;
@@ -152,7 +144,7 @@ TEST_F(ConformanceSuite, FormatSupportVersusCaps) {
     }
 
     // samples > 1 without a bit in caps.msaaMask must be refused (the graceful-refusal half of
-    // the Phase 3 acceptance criteria: every Caps boolean covered by a test that passes when
+    // Coverage rule: every Caps boolean covered by a test that passes when
     // true and verifies a graceful refusal when false).
     if (caps.msaaMask == 1) {
         TextureDesc td; td.width = 8; td.height = 8; td.format = Format::RGBA8Unorm;
@@ -161,7 +153,7 @@ TEST_F(ConformanceSuite, FormatSupportVersusCaps) {
     }
 }
 
-// ---- task 5: buffer + texture upload and readback ------------------------------------------------
+// Buffer + texture upload and readback
 
 TEST_F(ConformanceSuite, BufferWriteReadbackRoundtrip) {
     auto device = CreateDevice(GraphicsAPI::None, MakeConfig(), nullptr);
@@ -225,7 +217,7 @@ TEST_F(ConformanceSuite, TextureUploadAndTargetReadback) {
     device->Destroy(target);
 }
 
-// ---- M0 format expansion: RG16Float and R11G11B10Float ------------------------------------------
+// Format expansion: RG16Float and R11G11B10Float
 
 TEST_F(ConformanceSuite, PackedFloatFormatsCreateUploadAndCopy) {
     auto device = CreateDevice(GraphicsAPI::None, MakeConfig(), nullptr);
@@ -258,7 +250,7 @@ TEST_F(ConformanceSuite, PackedFloatFormatsCreateUploadAndCopy) {
     }
 }
 
-// ---- task 5: dynamic offsets ---------------------------------------------------------------------
+// Dynamic offsets
 
 TEST_F(ConformanceSuite, StencilStateValidatesAndRecords) {
     auto device = CreateDevice(GraphicsAPI::None, MakeConfig(), nullptr);
@@ -329,7 +321,7 @@ TEST_F(ConformanceSuite, StencilStateValidatesAndRecords) {
     RenderPassDesc withStencil; withStencil.name = "stencil.pass"; withStencil.colorCount = 1;
     withStencil.colors[0].target = color;
     withStencil.depth.target = depth24;
-    withStencil.depth.clearStencil = 7; // M0: the stencil clear value rides with the depth clear
+    withStencil.depth.clearStencil = 7; // The stencil clear value rides with the depth clear
     list->BeginRenderPass(withStencil);
     list->SetStencilReference(11);
     list->EndRenderPass();
@@ -361,7 +353,7 @@ TEST_F(ConformanceSuite, StencilStateValidatesAndRecords) {
     device->Destroy(depth32); device->Destroy(depth24); device->Destroy(color);
 }
 
-// ---- M0: MSAA resolve ------------------------------------------------------------------------------
+// MSAA resolve
 
 TEST_F(ConformanceSuite, MsaaResolveValidatesAndRecords) {
     auto device = CreateDevice(GraphicsAPI::None, MakeConfig(), nullptr);
@@ -482,7 +474,7 @@ TEST_F(ConformanceSuite, MsaaResolveValidatesAndRecords) {
     device->Destroy(resolve); device->Destroy(target);
 }
 
-// M0: the scaled blit. Whole-level rects are filled with the mip sizes, sub-rects pass
+// The scaled blit. Whole-level rects are filled with the mip sizes, sub-rects pass
 // through, the Null backend records the commands, and the blit-specific negative rules
 // (not in a pass, format mismatch, multisample, stencil format, Linear depth, out-of-bounds
 // rects) are each refused with a message.
@@ -605,7 +597,7 @@ TEST_F(ConformanceSuite, BlitValidatesAndScales) {
     device->Destroy(dsSrc); device->Destroy(dsDst); device->Destroy(dfSrc); device->Destroy(dfDst);
 }
 
-// M0: the simulated query pools. WriteTimestamp records monotonic values, the statistics
+// The simulated query pools. WriteTimestamp records monotonic values, the statistics
 // pool counts what the stream knows (vertices / primitives / invocations), and the
 // negative rules (wrong kind, index out of range, unended query) are each refused.
 TEST_F(ConformanceSuite, QueryPoolsSimulateTimestampsAndStats) {
@@ -714,7 +706,7 @@ TEST_F(ConformanceSuite, QueryPoolsSimulateTimestampsAndStats) {
     device->Destroy(statsPool);
 }
 
-// M0: the async readback road. Null's "GPU" is the CPU, so the callback runs synchronously
+// The async readback road. Null's "GPU" is the CPU, so the callback runs synchronously
 // with the exact bytes; the WebGPU implementation (mapAsync + Pump) shares the API shape and
 // is exercised on hardware.
 TEST_F(ConformanceSuite, AsyncReadbackCallbackCarriesTheBytes) {
@@ -732,7 +724,7 @@ TEST_F(ConformanceSuite, AsyncReadbackCallbackCarriesTheBytes) {
     device->Destroy(buffer);
 }
 
-// M0: push constants. A layout range is declared, SetPushConstants fills it and the Null
+// Push constants. A layout range is declared, SetPushConstants fills it and the Null
 // stream records the write; the negative rules (oversized write, stages the ranges do not
 // cover, no pipeline bound, layouts that exceed / misalign / overlap their ranges) are each
 // refused with a message.
@@ -887,7 +879,7 @@ TEST_F(ConformanceSuite, PushConstantsValidateAndRecord) {
     device->Destroy(target);
 }
 
-// M0: the MT recording contract — lists are created and recorded on worker threads, the render
+// The MT recording contract — lists are created and recorded on worker threads, the render
 // thread submits them in ITS order, and the Null streams arrive exactly in that order.
 TEST_F(ConformanceSuite, MultithreadedRecordingSubmitsInOrder) {
     auto device = CreateDevice(GraphicsAPI::None, MakeConfig(), nullptr);
@@ -960,7 +952,7 @@ TEST_F(ConformanceSuite, DynamicOffsetsAddressTheSlice) {
     device->Destroy(layout);
 }
 
-// ---- task 5: clear + load ops, blend state, sampler state ----------------------------------------
+// Clear + load ops, blend state, sampler state
 
 TEST_F(ConformanceSuite, LoadAndStoreOpsAreAccepted) {
     auto device = CreateDevice(GraphicsAPI::None, MakeConfig(), nullptr);
@@ -1000,7 +992,7 @@ TEST_F(ConformanceSuite, SamplerStateIsCreatedAndRefused) {
     EXPECT_FALSE(refused);
 }
 
-// ---- task 5: indirect draws and compute "where supported" ----------------------------------------
+// Indirect draws and compute "where supported"
 
 TEST_F(ConformanceSuite, IndirectAndComputeFollowTheCaps) {
     auto device = CreateDevice(GraphicsAPI::None, MakeConfig(), nullptr);
@@ -1044,7 +1036,7 @@ TEST_F(ConformanceSuite, IndirectAndComputeFollowTheCaps) {
     if (cs) device->Destroy(cs);
 }
 
-// ---- task 6: negative tests ----------------------------------------------------------------------
+// Negative tests
 
 TEST_F(ConformanceSuite, NegativeTestsRefuseCleanly) {
     DeviceConfig config = MakeConfig();
@@ -1094,7 +1086,7 @@ TEST_F(ConformanceSuite, NegativeTestsRefuseCleanly) {
 }
 } // namespace
 
-// ---- Phase 3 task 4 + 5: render-target features (MSAA, MRT, depth formats) + queries caps ----
+// Task 4 + 5: render-target features (MSAA, MRT, depth formats) + queries caps
 
 TEST_F(ConformanceSuite, RenderTargetFeaturesFollowTheCaps) {
     auto device = CreateDevice(GraphicsAPI::None, MakeConfig(), nullptr);
@@ -1133,7 +1125,7 @@ TEST_F(ConformanceSuite, RenderTargetFeaturesFollowTheCaps) {
         device->Destroy(depth);
     }
 
-    // Timestamp queries: M0 made them a simulated feature on Null (the CPU steady clock stands
+    // Timestamp queries: they are a simulated feature on Null (the CPU steady clock stands
     // in for the GPU counter), so the caps claim true here and ResolveQueryPool works. The lab
     // backends report what their queue / driver actually has; the feature's own test follows.
     EXPECT_TRUE(caps.timestampQueries) << "the Null backend simulates timestamps";
@@ -1141,7 +1133,7 @@ TEST_F(ConformanceSuite, RenderTargetFeaturesFollowTheCaps) {
     EXPECT_TRUE(caps.asyncReadback) << "the callback road works on Null (delivered synchronously)";
 }
 
-// R4 regression (the Intel HD 620 glyph-page report): GetTextureNative must FORWARD
+// Regression (the Intel HD 620 glyph-page report): GetTextureNative must FORWARD
 // through the validation decorator. The base IDevice default returns empty handles, so
 // a non-forwarding wrapper made every UI glyph-page upload refuse at the native-view
 // stage (six retries, then the font fell back to the UI atlas for good).
@@ -1175,7 +1167,7 @@ TEST_F(ConformanceSuite, NativeTextureHandlesForwardThroughValidation) {
 }
 
 TEST_F(ConformanceSuite, FormatTableIsConsistentWithCreation) {
-    // Phase 3 task 7 (the format table's test half): every RHI format's byte size matches what
+    // Task 7 (the format table's test half): every RHI format's byte size matches what
     // the backends' buffer-math relies on (FormatBytes is the ONE table the converters share).
     struct Row { Format f; uint32_t bytes; };
     for (const Row& r : {Row{Format::R8Unorm, 1}, Row{Format::RG8Unorm, 2}, Row{Format::RGBA8Unorm, 4},

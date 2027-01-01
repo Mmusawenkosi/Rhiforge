@@ -1,6 +1,6 @@
-# RHI Vulkan Version Matrix (RHI-V1 … RHI-V4)
+# Vulkan version support
 
-Section 4.1 of `TitanForge_RHI_Standalone_Plan.pdf`: ONE Vulkan backend that targets devices
+One Vulkan backend that targets devices
 from API 1.0 up to 1.4, enabling the highest feature set the physical device and the requested
 API version allow, with every missing extension degrading gracefully via Caps.
 
@@ -13,7 +13,7 @@ matrix testable headless):
 |---|---|
 | `PackVersion(major, minor, patch)` / `VersionMajor/Minor/Patch` | VK-style packed versions |
 | `ClampRequestedVersion(requested, loaderVersion)` | instance request = min(requested, loader, compiled headers); `0` = highest available |
-| `PlanVersion(requested, DeviceProbe)` | THE decision: feature chain, extensions, tier, achieved version |
+| `PlanVersion(requested, DeviceProbe)` | The decision: feature chain, extensions, tier, achieved version |
 
 `DeviceProbe` flattens what the physical device reports: core feature structs
 (`Vulkan11/12/13/14Features`) and the KHR-extension spellings (queried only when the
@@ -39,9 +39,9 @@ not have), which device extensions to enable, which tier was chosen and what rea
 | Modern | Khronos roadmap profile (needs `vulkan_profiles.hpp`, 1.3+ device) | dynamic rendering | sync2 |
 | Standard | core 1.3 (`Vulkan13Features` chain) | `vkCmdBeginRendering` | sync2 |
 | Legacy | KHR extensions below core 1.3 (`VK_KHR_dynamic_rendering` + `VK_KHR_synchronization2`) | dynamic rendering | sync2 |
-| Basic (render-pass fallback, RHI-V3) | no dynamic rendering in ANY spelling | cached `VkRenderPass` + `VkFramebuffer` | legacy 1.0 `vkCmdPipelineBarrier` |
+| Basic (render-pass fallback) | no dynamic rendering in ANY spelling | cached `VkRenderPass` + `VkFramebuffer` | legacy 1.0 `vkCmdPipelineBarrier` |
 
-The Basic tier no longer refuses to start (the old device-level throw is gone). On it:
+On the Basic tier:
 - pipelines are created against a canonical render pass (Clear/Store spelling of the
   attachment config; load/store ops are not part of render-pass compatibility, so the
   pipelines draw legally inside every op-variant of the same key);
@@ -66,7 +66,7 @@ The Basic tier no longer refuses to start (the old device-level throw is gone). 
 | host image copy | 1.4 (`VK_KHR_maintenance5`/`6` enabled alongside) | `VK_EXT_host_image_copy` | `hostImageCopy` |
 | extended dynamic state | 1.3 | `VK_EXT_extended_dynamic_state` | (pipeline-level: dynamic stencil reference) |
 
-## Public API additions (RHI-V2)
+## Related API
 
 - `IDevice::TimelineValue()` — the payload the next frame's submits signal.
 - `IDevice::WaitTimeline(value)` — host join on the device timeline (the WaitIdle that does
@@ -75,7 +75,7 @@ The Basic tier no longer refuses to start (the old device-level throw is gone). 
   created with the new `BufferUsage::ShaderDeviceAddress`; `0` when the caps say no.
 - The raw `VkSemaphore` bits stay available through `GetNativeHandles()`.
 
-## Native surfaces (RHI-V4)
+## Native surfaces
 
 `VulkanContext::TryCreateSurfaceFromNativeHandles()` creates the `VkSurfaceKHR` DIRECTLY from
 `NativeWindow`'s handles — Win32, Xlib, Wayland, Android, Metal (`VK_EXT_metal_surface`) —
@@ -86,14 +86,13 @@ include block — the platform headers collide with the RHI's own enum spellings
 
 ## The matrix tests
 
-- `tests/VulkanVersionMatrixTests.cpp` — the mock half (pure): every request 1.0–1.4 × every
+`tests/VulkanTests.cpp` covers both halves.
+
+- Pure: every request 1.0–1.4 × every
   device level 1.0–1.4 × both KHR-availability variants; clamping; tier selection; caps
   mapping; the default-request flow. Runs everywhere (no device, no GPU, no SDK).
-- `tests/VulkanBackendTests.cpp` — the real half: caps assertions on a live headless device,
+- Live device: caps assertions on a live headless device,
   an explicit-request round trip (`1.3` honoured, `1.0` degrades and reports), the exposed
   timeline API, and a buffer-device-address round trip. Skips cleanly with no ICD; CI runs it
   against lavapipe.
 
-Exit gate (plan 4.1): triangle + textured mesh + compute dispatch on real 1.0 / 1.2 / 1.3+
-drivers remains the manual drill on lab hardware; the CI matrix covers the decisions via this
-golden and the real device via `vulkan-validation` + `backend-smoke` jobs.

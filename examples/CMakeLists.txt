@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # The examples. win32_triangle is the showcase: a triangle drawn with RhiForge into a window
 # made with the raw Win32 window API (no SDL / GLFW) - see win32_triangle/README.md.
-# hello_rhi is the headless "smallest complete use of the library".
 
 if(ANDROID)
     add_subdirectory(android_pong/app/src/main/cpp android_pong)
@@ -22,9 +21,9 @@ if(EMSCRIPTEN)
     return()   # the other examples are desktop programs
 endif()
 
-add_executable(hello_rhi hello_rhi.cpp)
-target_link_libraries(hello_rhi PRIVATE RhiForge::rhi)
-rhiforge_copy_runtime(hello_rhi)
+if(WIN32 AND RHIFORGE_BUILD_GPU_DRIVEN AND RHI_BACKEND_VULKAN)
+    add_subdirectory(gpu_driven) # needs rhi_slangc; downloads tinyGLTF
+endif()
 
 if(RHIFORGE_BUILD_SLANG_COMPILER OR RHI_SLANGC)
     add_executable(win32_triangle win32_triangle/Win32Triangle.cpp)

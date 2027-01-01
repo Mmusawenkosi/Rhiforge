@@ -6,8 +6,8 @@
 #include <type_traits>
 
 namespace rhi {
-    // Limits the RHI itself guarantees on every backend. Phase 0 raised the colour-attachment
-    // ceiling to 8 (the plan: "colour attachments from 4 to 8") — bind groups stay a floor of 4
+    // Limits the RHI itself guarantees on every backend. We raised the colour-attachment
+    // ceiling to 8 — bind groups stay a floor of 4
     // for the portable layout, with the DEVICE limit exposed through caps.maxBindGroups
     // (Vulkan fills it from maxBoundDescriptorSets; WebGPU's default is 4).
     inline constexpr uint32_t kMaxColorAttachments = 8;
@@ -34,8 +34,8 @@ namespace rhi {
         RGBA8Unorm, RGBA8Srgb, BGRA8Unorm, BGRA8Srgb,
         RG16Float, R11G11B10Float, RGBA16Float, RGBA32Float,
         Depth32Float, Depth24Stencil8,
-        // R1 compressed formats (the plan's "BC1/3/5/7 decode on desktop and ASTC on Android,
-        // with KTX2 transcode targets"). Every one is a 4x4-block format; `FormatBytes` returns
+        // Compressed formats: BC1/3/5/7 on desktop and ASTC on Android, also used as KTX2
+        // transcode targets. Every one is a 4x4-block format; `FormatBytes` returns
         // BYTES PER BLOCK for them (not per texel), and the copy / upload size math goes through
         // FormatBytesForExtent below. They are sample-only images: no render-target, no storage,
         // no multisampling (validation refuses those uses), and each backend gates creation on
@@ -50,7 +50,7 @@ namespace rhi {
     constexpr bool IsDepthFormat(Format f) { return f == Format::Depth32Float || f == Format::Depth24Stencil8; }
     constexpr bool HasStencil(Format f) { return f == Format::Depth24Stencil8; }
     constexpr bool IsSrgbFormat(Format f) { return f == Format::RGBA8Srgb || f == Format::BGRA8Srgb; }
-    // R1: block-compressed formats (BC / ASTC). Everything else is one bytes-per-texel table.
+    // block-compressed formats (BC / ASTC). Everything else is one bytes-per-texel table.
     constexpr bool IsCompressedFormat(Format f) {
         return f == Format::BC1RGBAUnorm || f == Format::BC3RGBAUnorm || f == Format::BC5RGUnorm ||
                f == Format::BC7RGBAUnorm || f == Format::ASTC4x4Unorm;
@@ -59,7 +59,7 @@ namespace rhi {
         return f == Format::BC1RGBAUnorm || f == Format::BC3RGBAUnorm || f == Format::BC5RGUnorm || f == Format::BC7RGBAUnorm;
     }
     constexpr bool IsAstcFormat(Format f) { return f == Format::ASTC4x4Unorm; }
-    // R1: the texel footprint of one format's compression block (1x1 for every uncompressed format).
+    // The texel footprint of one format's compression block (1x1 for every uncompressed format).
     constexpr uint32_t FormatBlockWidth(Format f) { return IsCompressedFormat(f) ? 4u : 1u; }
     constexpr uint32_t FormatBlockHeight(Format f) { return IsCompressedFormat(f) ? 4u : 1u; }
     // For an uncompressed format this is per texel; for a block-compressed one per 4x4 block.
@@ -80,7 +80,7 @@ namespace rhi {
             default: return 0;
         }
     }
-    // R1: bytes of a width x height extent of `format` (the size every upload / copy validates
+    // Bytes of a width x height extent of `format` (the size every upload / copy validates
     // against). Uncompressed: width*height*texel bytes. Compressed: one row of ceil(width/4)
     // blocks per ceil(height/4) block rows.
     constexpr uint64_t FormatBytesForExtent(Format f, uint32_t width, uint32_t height) {
@@ -88,7 +88,7 @@ namespace rhi {
         const uint64_t blocksH = (uint64_t(height) + FormatBlockHeight(f) - 1) / FormatBlockHeight(f);
         return blocksW * blocksH * FormatBytes(f);
     }
-    // R1: the byte length of one row of `width` texels (a copy's bytesPerRow / the tight pitch).
+    // The byte length of one row of `width` texels (a copy's bytesPerRow / the tight pitch).
     constexpr uint64_t FormatRowPitch(Format f, uint32_t width) {
         return FormatBytesForExtent(f, width, FormatBlockHeight(f));
     }
@@ -144,7 +144,7 @@ namespace rhi {
     enum class StoreOp : uint8_t { Store, DontCare };
     enum class FilterMode : uint8_t { Nearest, Linear };
     enum class AddressMode : uint8_t { Repeat, MirrorRepeat, ClampToEdge };
-    // M0: what a texture IS (and what a bind-group layout entry expects to sample). A Cube texture
+    // What a texture IS (and what a bind-group layout entry expects to sample). A Cube texture
     // is one image with 6 (or a multiple of 6) array layers; D2Array is layers of 2D slices; D3 is a
     // volume. Multisampling is 2D-only in the RHI (the portable subset).
     enum class TextureViewDimension : uint8_t { D2, D2Array, Cube, D3 };
@@ -158,9 +158,9 @@ namespace rhi {
         return "2D";
     }
     enum class ShaderLanguage : uint8_t { SPIRV, WGSL, GLSL, GLSL_ES, HLSL };
-    // R1 (async compute): which queue a command list records for. Graphics is the frame list
+    // Which queue a command list records for. Graphics is the frame list
     // every backend has; AsyncCompute is the optional dedicated compute queue (caps.asyncCompute).
-    // Backends without one submit the list to the graphics queue in order (the plan's "WebGPU and
+    // Backends without one submit the list to the graphics queue in order ("WebGPU and
     // GL serialize through the frame list"), and the RenderGraph's queue-tagged passes fall back
     // to the same ordering.
     enum class QueueType : uint8_t { Graphics, AsyncCompute };
@@ -185,7 +185,7 @@ namespace rhi {
     // Indirect (GPU-driven): the args buffer of DrawIndirect / DrawIndexedIndirect needs this usage
     // (Vulkan: eIndirectBuffer, WebGPU: WGPUBufferUsage_Indirect). Storage is what a compute pass
     // that PRODUCES those args needs; a GPU-driven pipeline typically requests Storage | Indirect | CopyDst.
-    // ShaderDeviceAddress (RHI-V2, optional path): the buffer's device address is retrievable through
+    // ShaderDeviceAddress (optional path): the buffer's device address is retrievable through
     // IDevice::BufferDeviceAddress when Caps::bufferDeviceAddress is set (Vulkan: eShaderDeviceAddress;
     // other backends accept the flag and report 0).
     enum class BufferUsage : uint32_t { None = 0, Vertex = 1, Index = 2, Uniform = 4, Storage = 8, CopySrc = 16, CopyDst = 32, Indirect = 64, ShaderDeviceAddress = 128 };

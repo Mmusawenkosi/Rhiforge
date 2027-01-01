@@ -1,25 +1,8 @@
 # The Direct3D 11 RHI backend (`RHI/d3d11/`)
 
-Windows-only, `TITAN_ENABLE_D3D11` (ON by default on Windows; links `d3d11 dxgi d3dcompiler`).
+Windows-only, `RHI_BACKEND_D3D11` (ON by default on Windows; links `d3d11 dxgi d3dcompiler`).
 It is the broad-compatibility Direct3D path: GPUs and drivers that have no usable D3D12 or Vulkan
-(old iGPUs, some VMs / RDP sessions, locked-down machines). Select it with `--renderer=d3d11`;
-`TITAN_D3D11_*` environment switches are listed below. The F2 cycle and the startup / device-loss
-fallback lists run `Vulkan -> OpenGL -> WebGPU -> D3D12 -> D3D11 -> WebGL1`.
-
-## Verification status (read this first)
-
-Authored without a Windows SDK, GPU or CMake in the environment, so:
-
-| What | Status |
-|---|---|
-| `D3D11Convert.hpp`, `D3D11BindingPlan.hpp` (tables, slot plan, HLSL register remap) | **Unit-tested and passing** on Linux/g++ (`D3D11ConvertTests`, `D3D11BindingPlanTests`) |
-| Remap run over all 30 real `shaders/d3d12/rhi/*.hlsl` files with the real scene layouts | Every register of the scene shaders maps, 0 unmapped |
-| `TShaderPack` d3d11 -> d3d12 manifest fallback | Test added (`Phase7Tests`), run and passing in isolation |
-| The five backend `.cpp` files | Type-checked (`-fsyntax-only -Wall -Wextra`) against the REAL RHI headers and a stub of the D3D11 / DXGI / Win32 surface I wrote independently. This proves C++ correctness and that `D3D11Device` implements every `IDevice` pure virtual; it does **not** prove SDK semantics |
-| Behaviour on a real driver | **Not run.** `D3D11SmokeTests` (WARP, debug layer, both constant-buffer paths) is written for exactly this: run it first on Windows |
-| `RendererFactory.cpp`, `UIBackendD3D11.cpp` | Edited mirroring the D3D12 blocks; not compilable in the authoring environment (no glm / imgui) |
-
-Expect a first-compile round of small SDK-signature fixes, exactly like the D3D12 backend had.
+(old iGPUs, some VMs / RDP sessions, locked-down machines). Environment switches are listed below.
 
 ## Architecture: what differs from D3D12 and how it is handled
 
@@ -35,8 +18,6 @@ Expect a first-compile round of small SDK-signature fixes, exactly like the D3D1
   register the layout does not bind gets a unique spill slot and a warning. Push constants follow
   the D3D12 convention (`register(b<i>, space<sets.size()>)`), one reserved dynamic cbuffer each.
   DXBC passed on the `SPIRV` language tag is used as-is (slots must already be flat).
-  `.tshader` manifests need no edits: `d3d11` falls back to the pack's `d3d12` entry; an explicit
-  `d3d11 hlsl ...` line overrides it.
 * **Dynamic uniform offsets.** With constant-buffer offsetting + partial update (11.1 runtime
   features) buffers are bound with `*SetConstantBuffers1` and updated in 16-byte-aligned ranges
   against a CPU shadow. Otherwise the bound range is copied into a per-slot scratch cbuffer
@@ -64,7 +45,7 @@ Feature level 11_0+: compute, storage buffers, indirect draw / dispatch (+ first
 typed-UAV storage textures (only when the driver supports the stores for RGBA8 / 16F / 32F),
 timestamps, BC1-BC7, MSAA masks probed from the device, `copyRowPitchAlignment = 1`,
 `depthResolve`, `memoryBudget` via DXGI. Feature level 10_x: graphics only (SM4.x profiles; the
-clustered-lighting shader will not compile there and the renderer's caps gates apply).
+compute shaders are unavailable there).
 Not offered: pipeline-statistics queries, bindless, async compute, ASTC, HDR10.
 
 ## Known limits / deliberate choices
@@ -82,16 +63,13 @@ Not offered: pipeline-statistics queries, bindless, async compute, ASTC, HDR10.
 
 ## Switches
 
-| | |
+| Switch | Effect |
 |---|---|
-| `--renderer=d3d11` | pick the backend |
-| `--d3d11-debug` / `TITAN_D3D11_DEBUG=1` | create the device with the debug layer (also on when validation is on; falls back silently when Graphics Tools is missing) |
+| `TITAN_D3D11_DEBUG=1` | create the device with the debug layer (also on when validation is on; falls back silently when Graphics Tools is missing) |
 | `TITAN_D3D11_CB_COPY=1` | force the copy-based dynamic-offset constant-buffer path |
 | `TITAN_D3D11_ALLOW_WARP=1` | allow the software adapter when no hardware device exists (used by the smoke tests) |
 
 ## Tests
 
-`D3D11ConvertTests`, `D3D11BindingPlanTests` (OS-independent) · `D3D11SmokeTests` (Windows: WARP,
-both constant-buffer paths: caps, upload ordering, texture round trip, clear, HLSL + dynamic
-offsets, compute, mip generation, timestamps, device loss, zero debug-layer errors) ·
-`BackendSmoke` gains a `d3d11` instance · `Phase7Tests` covers the manifest fallback.
+`tests/D3D11Tests.cpp`: the conversion and binding-plan tests run on every OS. The device tests run on Windows
+(WARP, debug layer, both constant-buffer paths).

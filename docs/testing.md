@@ -47,7 +47,7 @@ Not covered: linear-filtered blits and depth-texture blits.
 the Software references, then repeats it with `--corrupt-pixel`, which must fail. It needs a build
 with `-DRHIFORGE_BUILD_TESTBED=ON`.
 
-Set `TITAN_EXPECT_DEVICE` to part of a device name (for example `llvmpipe`) and `VulkanBackendTests`
+Set `TITAN_EXPECT_DEVICE` to part of a device name (for example `llvmpipe`) and `VulkanTests`
 fails on any other device, and fails instead of skipping when there is none.
 The testbed's GPU tests honour it too, and `tools/run_lavapipe_tests.ps1` sets it.
 
@@ -59,5 +59,5 @@ saves it for your GPU and for lavapipe in `docs/capabilities/`, with the differe
 ## CI
 
 `.github/workflows/ci.yml` builds with GCC, Clang and MSVC, runs the portable tests under sanitizers,
-runs the Vulkan tests and golden images on lavapipe, and runs `D3D12SmokeTests` on WARP.
+runs the Vulkan tests and golden images on lavapipe, and runs `D3D12Tests` on WARP.
 `TITAN_D3D12_WARP=1` forces WARP on any machine.

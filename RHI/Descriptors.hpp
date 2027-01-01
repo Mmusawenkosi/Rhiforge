@@ -27,7 +27,7 @@ namespace rhi {
         Format format = Format::Undefined;
         TextureUsage usage = TextureUsage::None;
         uint32_t samples = 1;
-        // M0 dimension support: Cube needs arrayLayers % 6 == 0 (6 = one cube, 12 = a cube array);
+        // Dimension support: Cube needs arrayLayers % 6 == 0 (6 = one cube, 12 = a cube array);
         // D3 uses `depth` as the volume's third size. initialData covers every layer / slice.
         TextureViewDimension dimension = TextureViewDimension::D2;
         uint32_t arrayLayers = 1;  // D2Array / Cube / CubeArray: number of 2D slices (cube: multiples of 6)
@@ -53,7 +53,7 @@ namespace rhi {
         const char* name = "";
     };
 
-    // Phase 1: specialization constants (Vulkan: vk::SpecializationMapEntry on the stage info;
+    // Specialization constants (Vulkan: vk::SpecializationMapEntry on the stage info;
     // WebGPU / GL / Null have no mechanism and ignore them — a pipeline variant per constant set
     // stays the portable alternative there). One constant = one 32-bit slot: bool/int/uint carry
     // their value in uintValue (bool 0/1, int its bit pattern), float in floatValue.
@@ -70,12 +70,12 @@ namespace rhi {
         std::span<const std::byte> code;       // SPIR-V words / WGSL or GLSL text, as bytes
         const char* entryPoint = "main";
         const char* name = "";
-        // Phase 1: baked into every pipeline this shader module is used in (the Vulkan backend
+        // Baked into every pipeline this shader module is used in (the Vulkan backend
         // attaches them at pipeline creation; the module itself stays reusable).
         std::vector<SpecializationConstant> constants;
     };
 
-    // ---- bindings -----------------------------------------------------------------------------
+    // bindings
     struct BindingDesc {
         uint32_t binding = 0;
         BindingType type = BindingType::UniformBuffer;
@@ -84,7 +84,6 @@ namespace rhi {
         SamplerHandle staticSampler;       // Sampler bindings only: baked into the layout (no BindGroup entry)
         TextureSampleType sampleType = TextureSampleType::Float; // SampledTexture only (Depth for shadow maps)
         TextureViewDimension viewDimension = TextureViewDimension::D2; // SampledTexture only: must match the texture's dimension
-        // Phase 2 (bindless / descriptor indexing; needs caps.bindless on Vulkan):
         //  * updateAfterBind - the descriptor SET may be rewritten while the GPU reads it (the
         //    global texture table updates mid-frame without a pipeline stall),
         //  * partiallyBound  - array entries may stay unbound; reads return a null descriptor
@@ -95,7 +94,7 @@ namespace rhi {
         bool updateAfterBind = false;
         bool partiallyBound = false;
         bool variableCount = false;
-        // Phase 2: declared ARRAY size (default 1 = a single descriptor, as before). The shader
+        // Declared ARRAY size (default 1 = a single descriptor, as before). The shader
         // declares the same max; a variableCount binding's real length narrows per bind group.
         uint32_t count = 1;
         Format storageFormat = Format::RGBA8Unorm; // StorageTexture only: the texel format the shader declares
@@ -106,7 +105,7 @@ namespace rhi {
     };
     struct PipelineLayoutDesc {
         std::vector<BindLayoutHandle> sets; // set index == position
-        // M0: push constants / root constants — small, frequently-changing per-draw data carried
+        // Push constants / root constants — small, frequently-changing per-draw data carried
         // in the layout. Vulkan maps a range onto its native push constants; GL and WebGPU emulate
         // the block (a reserved UBO binding / a reserved dynamic-offset uniform group the backend
         // binds automatically), so the PORTABLE subset is: non-overlapping ranges, 4-byte aligned,
@@ -126,7 +125,7 @@ namespace rhi {
         uint64_t size = 0;          // 0 = from offset to the end of the buffer
         TextureHandle texture;      // SampledTexture
         SamplerHandle sampler;      // Sampler (non-static)
-        uint32_t arrayElement = 0;  // Phase 2: which element of the binding's array this writes
+        uint32_t arrayElement = 0;  // Which element of the binding's array this writes
         uint32_t mipLevel = 0;      // StorageTexture: the one mip level the shader writes
             // (kept LAST so the positional aggregate initializations above stay valid)
     };
@@ -134,7 +133,7 @@ namespace rhi {
         BindLayoutHandle layout;
         std::vector<BindGroupEntry> entries;
         const char* name = "";
-        // Phase 2: the real array length of the layout's variableCount binding (1..declared
+        // The real array length of the layout's variableCount binding (1..declared
         // max; 0 = the declared maximum). The entries vector carries exactly this many elements
         // for that binding (validation checks).
         uint32_t variableCountEntries = 0;
@@ -147,7 +146,7 @@ namespace rhi {
         bool transient = false;
     };
 
-    // ---- pipeline state -----------------------------------------------------------------------
+    // pipeline state
     struct VertexAttribute {
         uint32_t location = 0;
         VertexFormat format = VertexFormat::Float32x3;
@@ -178,7 +177,7 @@ namespace rhi {
         Format format = Format::Undefined; // Undefined = no depth attachment
         bool depthWrite = false;
         CompareOp depthCompare = CompareOp::Always;
-        // Stencil test (M0): requires a format WITH stencil (Depth24Stencil8; validation
+        // Stencil test: requires a format WITH stencil (Depth24Stencil8; validation
         // refuses anything else). stencilReference is the pipeline's initial reference;
         // ICommandList::SetStencilReference changes it while recording.
         bool stencilTest = false;
@@ -206,10 +205,10 @@ namespace rhi {
         const char* name = "";
     };
 
-    // ---- render pass & copies -----------------------------------------------------------------
+    // render pass & copies
     struct ColorAttachment {
         TextureHandle target;
-        // M0 MSAA resolve: when the target is multisampled, EndRenderPass averages it into this
+        // MSAA resolve: when the target is multisampled, EndRenderPass averages it into this
         // single-sample texture (validation: live, RenderTarget usage, samples 1, same format).
         TextureHandle resolveTarget;
         LoadOp load = LoadOp::Clear;
@@ -218,14 +217,14 @@ namespace rhi {
     };
     struct DepthAttachment {
         TextureHandle target;               // null = no depth
-        // M0: depth resolve from a multisampled depth attachment. Capability-gated:
+        // Depth resolve from a multisampled depth attachment. Capability-gated:
         // caps.depthResolve (Vulkan / GL / D3D12 yes; WebGPU has no depth resolve in core, Null records only).
         TextureHandle resolveTarget;
         LoadOp load = LoadOp::Clear;
         StoreOp store = StoreOp::Store;
         float clearDepth = 1.0f;
-        uint32_t clearStencil = 0;          // M0: stencil bits written by LoadOp::Clear on a stencil-capable depth format
-        // R4 (CSM): the first array LAYER this pass renders into (0 for a plain 2D depth
+        uint32_t clearStencil = 0;          // Stencil bits written by LoadOp::Clear on a stencil-capable depth format
+        // The first array LAYER this pass renders into (0 for a plain 2D depth
         // target, i for cascade i of a D2Array shadow map). Backends that cannot address a
         // single layer render into the whole array's first layer and say so in their caps.
         uint32_t baseLayer = 0;
@@ -241,7 +240,7 @@ namespace rhi {
         uint32_t bytesPerRow = 0; // 0 = tightly packed
         uint32_t mipLevel = 0;
         uint32_t x = 0, y = 0;
-        // M0 layers / volume copies (WebGPU's model): for D2 / D2Array / Cube, `z` is the base
+        // Layers / volume copies (WebGPU's model): for D2 / D2Array / Cube, `z` is the base
         // array layer and depthOrLayers the layer count; for D3, `z` is the depth position and
         // depthOrLayers the slice count.
         uint32_t z = 0;
@@ -249,7 +248,7 @@ namespace rhi {
         uint32_t depthOrLayers = 1;
     };
 
-    // ---- GPU-driven / indirect draw args -------------------------------------------------------
+    // GPU-driven / indirect draw args
     // Packed EXACTLY like the native argument structures (Vulkan VkDrawIndirectCommand /
     // VkDrawIndexedIndirectCommand, WebGPU drawIndirect / drawIndexedIndirect), so one buffer
     // works everywhere and a compute pass can write the args on the GPU later. Offsets into the
@@ -276,20 +275,20 @@ namespace rhi {
         uint32_t firstInstance = 0;
     };
     static_assert(sizeof(DrawIndexedIndirectArgs) == 20);
-    // Phase 2: device-side dispatch args (vkCmdDispatchIndirect's VkDispatchIndirectCommand).
+    // device-side dispatch args (vkCmdDispatchIndirect's VkDispatchIndirectCommand).
     struct DispatchIndirectArgs {
         uint32_t x = 1, y = 1, z = 1; // group counts
     };
     static_assert(sizeof(DispatchIndirectArgs) == 12);
 
-    // ---- compute -------------------------------------------------------------------------------
+    // compute
     struct ComputePipelineDesc {
         ShaderHandle shader; // a ShaderStage::Compute shader (caps.compute must be true)
         PipelineLayoutHandle layout;
         const char* name = "";
     };
 
-    // ---- queries (M0: GPU timestamps + pipeline statistics) --------------------------------------
+    // Queries (GPU timestamps + pipeline statistics)
     enum class QueryKind : uint8_t {
         Timestamps,         // WriteTimestamp per slot; ResolveQueryPool returns nanoseconds
         PipelineStatistics,  // BeginQuery/EndQuery per slot; ResolveQueryPool returns the counter
@@ -311,7 +310,7 @@ namespace rhi {
         const char* name = "";
     };
 
-    // ---- texture -> texture --------------------------------------------------------------------
+    // texture -> texture
     // One region between two textures of the SAME format and sample count (validation enforces
     // both — the portable common denominator of vkCmdCopyImage / WebGPU copyTextureToTexture /
     // glBlitFramebuffer). Outside a render pass only.

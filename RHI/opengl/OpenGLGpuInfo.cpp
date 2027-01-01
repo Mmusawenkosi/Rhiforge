@@ -1,17 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "OpenGLGpuInfo.hpp"
 
-#if defined(RHI_GL_FAKE)
-    // The fake-GL tests: BuildGpuInfo runs against the test target's fake GL instead of a driver.
-    #ifndef RHI_GL_FAKE_HEADER
-        #error "RHI_GL_FAKE needs RHI_GL_FAKE_HEADER (the fake GL header, as a quoted path) from the test target"
-    #endif
-    #include RHI_GL_FAKE_HEADER
-    #define RHI_GL_CALL(fn, ...) ::FakeGl::fn(__VA_ARGS__)
-#else
     #include "GLLoader.hpp" // defines RHI_GLES (Android / browser) before it is tested below
     #define RHI_GL_CALL(fn, ...) fn(__VA_ARGS__)
-#endif
 
 #include <set>
 #include <sstream>
@@ -60,14 +51,14 @@ namespace rhi::GL {
         const GLint minor = GetInt(GL_MINOR_VERSION);
         auto atLeast = [&](int M, int m) { return major > M || (major == M && minor >= m); };
 
-        // ---- extensions (core profile: enumerated one by one) ---------------------------------
+        // extensions (core profile: enumerated one by one)
         std::set<std::string> available;
         const GLint count = GetInt(GL_NUM_EXTENSIONS);
         for (GLint i = 0; i < count; ++i) {
             if (const GLubyte* e = RHI_GL_CALL(glGetStringi, GL_EXTENSIONS, static_cast<GLuint>(i))) available.insert(reinterpret_cast<const char*>(e));
         }
 
-        // ---- limits ---------------------------------------------------------------------------
+        // limits
         {
             GpuPropertyGroup g{"Context", {}};
             g.items.emplace_back("context version", std::to_string(major) + "." + std::to_string(minor));
@@ -105,7 +96,7 @@ namespace rhi::GL {
             info.propertyGroups.push_back(std::move(g));
         }
 
-        // ---- core versions: the closest thing OpenGL has to a feature matrix ---------------------------
+        // core versions: the closest thing OpenGL has to a feature matrix
         {
             GpuFeatureGroup g{"OpenGL core versions", {}};
             g.features.push_back({"3.3  (engine baseline: GLSL 330, VAOs, UBOs, instancing)", atLeast(3, 3), true});
@@ -119,7 +110,7 @@ namespace rhi::GL {
             info.featureGroups.push_back(std::move(g));
         }
 
-        // ---- extensions --------------------------------------------------------------------------------
+        // extensions
         std::set<std::string> notableNames;
         for (const char* name : kNotableExtensions) {
             notableNames.insert(name);

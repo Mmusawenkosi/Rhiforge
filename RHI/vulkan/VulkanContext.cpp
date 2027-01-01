@@ -17,7 +17,7 @@
 #include "RHI/Log.hpp"
 
 namespace rhi::VK {
-    // R1: forward declaration - the device-creation paths consult the dedicated compute
+    // Forward declaration - the device-creation paths consult the dedicated compute
     // family before the helper's definition appears near the pool code.
     uint32_t FindComputeOnlyQueue(const vk::PhysicalDevice& physicalDevice);
 
@@ -108,7 +108,7 @@ namespace rhi::VK {
     }
 
     void VulkanContext::CreateInstance() {
-        // RHI-V1: the explicit API-version request, clamped to what the loader and the compiled
+        // The explicit API-version request, clamped to what the loader and the compiled
         // headers can answer (a 1.0 loader rejects an apiVersion above its own; a newer loader
         // ignores one above its own anyway). The request is honoured at device level afterwards.
         m_loaderVersion = VK_API_VERSION_1_0;
@@ -153,7 +153,7 @@ namespace rhi::VK {
             requiredExtensions.push_back(vk::KHRPortabilityEnumerationExtensionName);
         }
 
-        // Phase 3: HDR10 output (SwapchainDesc::colorSpace = Hdr10) needs the colorspace
+        // HDR10 output (SwapchainDesc::colorSpace = Hdr10) needs the colorspace
         // extension on the instance so the swapchain may pick an HDR10_2084 surface format.
         // Optional: absent -> caps.hdr10Output stays false and the swapchain falls back to Srgb.
         if (HasExtension(extensionProperties, "VK_EXT_swapchain_colorspace")) {
@@ -188,7 +188,7 @@ namespace rhi::VK {
             requiredExtensions.push_back(vk::KHRSurfaceExtensionName);
         }
 
-        // Synchronization validation (Production-Readiness plan Phase 0, "validation as errors"):
+        // Synchronization validation:
         // opt-in through TITAN_VK_SYNC_VALIDATION=1 so the CI job turns it on without changing
         // every other run. Skipped with a warning when the loader lacks VK_EXT_validation_features.
         vk::ValidationFeaturesEXT validationFeatures{};
@@ -267,7 +267,7 @@ namespace rhi::VK {
     }
 
     namespace {
-        // RHI-V4: which platform surface spellings this build carries. The matching
+        // Which platform surface spellings this build carries. The matching
         // VK_USE_PLATFORM_<X>_KHR define (and the platform headers) come from CMake, so the
         // RHI creates the VkSurfaceKHR itself from NativeWindow's native handles wherever it
         // can, and the engine's CreateVulkanSurface callback stays as the escape hatch.
@@ -303,7 +303,7 @@ namespace rhi::VK {
 #endif
     }
 
-    // RHI-V4: the direct road. Returns VK_NULL_HANDLE when no platform path matched (or the
+    // The direct road. Returns VK_NULL_HANDLE when no platform path matched (or the
     // window does not expose that platform's handles) — the caller falls back to the
     // NativeWindow::CreateVulkanSurface callback, which remains the supported escape hatch.
     VkSurfaceKHR VulkanContext::TryCreateSurfaceFromNativeHandles() {
@@ -365,7 +365,7 @@ namespace rhi::VK {
 
     void VulkanContext::CreateSurface() {
         if (!m_hasSurface) return; // headless device: no window, no surface
-        // RHI-V4: create the surface DIRECTLY from the native handles when this build carries
+        // Create the surface DIRECTLY from the native handles when this build carries
         // the platform spelling and the window exposes its handles; the callback remains the
         // escape hatch (it is also what keeps SDL's own surface machinery working everywhere).
         VkSurfaceKHR raw = TryCreateSurfaceFromNativeHandles();
@@ -401,10 +401,8 @@ namespace rhi::VK {
         return ~0u;
     }
 
-    // ---------------------------------------------------------------------------
     // Capability query – single source of truth for suitability + device creation
-    // (RHI-V1..V4: flattened onto VkVersionPlan::DeviceProbe, the input of PlanVersion)
-    // ---------------------------------------------------------------------------
+    // (flattened onto VkVersionPlan::DeviceProbe, the input of PlanVersion)
 
     DeviceProbe VulkanContext::QueryDeviceProbe(const vk::raii::PhysicalDevice& physicalDevice) const {
         DeviceProbe probe;
@@ -455,11 +453,11 @@ namespace rhi::VK {
         probe.storage16 = f11.storageInputOutput16;
         probe.shaderDrawParameters = f11.shaderDrawParameters;
         probe.timelineSemaphore = f12.timelineSemaphore;
-        // Phase 2: bindless = the whole descriptor-indexing group the global tables need;
+        // Bindless = the whole descriptor-indexing group the global tables need;
         // drawIndirectCount = the device-side draw count for the GPU cull -> multi-draw path.
         probe.bindless = f12.descriptorIndexing && f12.descriptorBindingSampledImageUpdateAfterBind
                        && f12.descriptorBindingPartiallyBound && f12.descriptorBindingVariableDescriptorCount
-                       && f12.runtimeDescriptorArray;
+                       && f12.runtimeDescriptorArray && f12.shaderSampledImageArrayNonUniformIndexing;
         probe.bufferDeviceAddress = f12.bufferDeviceAddress;
         probe.drawIndirectCount = f12.drawIndirectCount;
         probe.hostQueryReset = f12.hostQueryReset;
@@ -473,7 +471,8 @@ namespace rhi::VK {
         // dropped it): the group's four sub-features + runtimeDescriptorArray ARE the feature.
         probe.khrBindless = fIndexingKhr.descriptorBindingSampledImageUpdateAfterBind
                           && fIndexingKhr.descriptorBindingPartiallyBound && fIndexingKhr.descriptorBindingVariableDescriptorCount
-                          && fIndexingKhr.runtimeDescriptorArray;
+                          && fIndexingKhr.runtimeDescriptorArray
+                          && fIndexingKhr.shaderSampledImageArrayNonUniformIndexing;
         probe.khrBufferDeviceAddress = fBdaKhr.bufferDeviceAddress;
         probe.khrDrawIndirectCount = true; // enable-only extension: no feature struct to ask
         probe.khrHostQueryReset = fHostResetKhr.hostQueryReset;
@@ -486,7 +485,7 @@ namespace rhi::VK {
         if (has(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME) && fSync.synchronization2) {
             probe.khrSynchronization2 = true;
         }
-        // RHI-V4: host image copy — core 1.4 feature, or the EXT spelling below it.
+        // Host image copy — core 1.4 feature, or the EXT spelling below it.
 #if defined(VK_API_VERSION_1_4)
         {
             const auto features14 = physicalDevice.template getFeatures2<
@@ -511,7 +510,7 @@ namespace rhi::VK {
         if (!has(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME)) probe.khrHostQueryReset = false;
         if (!has(VK_KHR_SHADER_DRAW_PARAMETERS_EXTENSION_NAME)) probe.khrShaderDrawParameters = false;
 
-        // RHI-V3 ("extended dynamic state where useful"): the dynamic stencil reference. Core
+        // The dynamic stencil reference. Core
         // in 1.3; the EXT spelling (extension + feature struct) covers 1.0/1.1/1.2 devices.
         const uint32_t effectiveHere = (std::min)(m_requestedApiVersion != 0 ? m_requestedApiVersion : ~0u, probe.apiVersion);
         probe.extendedDynamicState = effectiveHere >= PackVersion(1, 3)
@@ -530,7 +529,7 @@ namespace rhi::VK {
         if (FindGraphicsPresentQueue(physicalDevice) == ~0u) return false;
         const DeviceProbe probe = QueryDeviceProbe(physicalDevice);
         if (probe.requireSwapchain && !probe.hasSwapchain) return false;
-        // RHI-V3: any tier is acceptable — dynamic rendering (core or KHR) or the render-pass
+        // Any tier is acceptable — dynamic rendering (core or KHR) or the render-pass
         // fallback. A device is only rejected when it cannot even present (checked above).
         return true;
     }
@@ -557,7 +556,7 @@ namespace rhi::VK {
             const std::string name(props.deviceName.data());
             const uint32_t q = FindGraphicsPresentQueue(d);
             const DeviceProbe probe = QueryDeviceProbe(d);
-            // RHI-V1: the request decides the achieved level (min(request, device)); a device
+            // The request decides the achieved level (min(request, device)); a device
             // that meets it outright outranks a stronger device that does not.
             const bool meetsRequest = m_requestedApiVersion == 0 || props.apiVersion >= m_requestedApiVersion;
 
@@ -570,7 +569,7 @@ namespace rhi::VK {
                 continue;
             }
 
-            // RHI-V3: any tier is viable (dynamic rendering core/KHR or the render-pass
+            // Any tier is viable (dynamic rendering core/KHR or the render-pass
             // fallback); the rejection reasons left are the hard ones above.
             int s = score(d) + (meetsRequest ? 4 : 0);
             RHI_LOG_INFO(
@@ -599,9 +598,7 @@ namespace rhi::VK {
         m_msaaSamples = vk::SampleCountFlagBits::e1;
     }
 
-    // ---------------------------------------------------------------------------
     // Device creation – profile → core 1.3 → KHR legacy
-    // ---------------------------------------------------------------------------
 
     bool VulkanContext::TryCreateDeviceWithProfiles() {
 #if !defined(RHI_USE_VULKAN_PROFILES)
@@ -612,7 +609,7 @@ namespace rhi::VK {
         const DeviceProbe caps = QueryDeviceProbe(m_physicalDevice);
         // Roadmap-2022 extension pre-check: vpGetPhysicalDeviceProfileSupport prints one
         // "Unsupported extension: ..." line per missing roadmap item straight to stdout (no
-        // verbosity knob), which spammed startup on drivers below the roadmap. A device that
+        // verbosity knob), which spammed startup on drivers below the target version. A device that
         // misses any of these cannot satisfy the profile anyway — skip the library silently.
         {
             static const char* kRoadmapExtensions[] = {
@@ -635,7 +632,7 @@ namespace rhi::VK {
 
         m_graphicsQueueIndex = FindGraphicsPresentQueue(m_physicalDevice);
         m_computeQueueIndex = FindComputeOnlyQueue(m_physicalDevice);
-        m_transferQueueIndex = FindTransferOnlyQueue(m_physicalDevice); // Phase 0: dedicated transfer family
+        m_transferQueueIndex = FindTransferOnlyQueue(m_physicalDevice); // Dedicated transfer family
         if (m_graphicsQueueIndex == ~0u) return false;
 
         m_portabilitySubset = HasExtension(
@@ -706,7 +703,7 @@ namespace rhi::VK {
                 m_device = vk::raii::Device(m_physicalDevice, rawDevice);
                 m_graphicsQueue = vk::raii::Queue(m_device, m_graphicsQueueIndex, 0);
                 if (m_computeQueueIndex != ~0u) m_computeQueue = vk::raii::Queue(m_device, m_computeQueueIndex, 0);
-                // Phase 0: the transfer queue + the shared timeline semaphore (when the feature
+                // The transfer queue + the shared timeline semaphore (when the feature
                 // could be enabled on this path; the 1.3/legacy paths enable it in their chains).
                 if (m_transferQueueIndex != ~0u) m_transferQueue = vk::raii::Queue(m_device, m_transferQueueIndex, 0);
                 CreateTimelineSemaphore(caps.timelineSemaphore);
@@ -745,12 +742,12 @@ namespace rhi::VK {
 #endif
     }
 
-    // RHI-V1..V3: the ONE version-driven creation path, covering API 1.0 -> 1.4 (see
+    // The ONE version-driven creation path, covering API 1.0 -> 1.4 (see
     // VkVersionPlan.hpp). The pNext chain carries exactly the feature structs the achieved
     // version can know about — a driver is never handed a core-X struct for a version it does
     // not have — and the KHR extension spellings fill in everything below their promotion
     // level. Dynamic rendering rides core 1.3 or its KHR extension; when neither exists the
-    // tier falls back to traditional render passes (RHI-V3), with the same tracked barrier
+    // tier falls back to traditional render passes, with the same tracked barrier
     // state emitted as legacy 1.0 barriers.
     bool VulkanContext::TryCreateDeviceVersioned() {
         const DeviceProbe probe = QueryDeviceProbe(m_physicalDevice);
@@ -775,8 +772,11 @@ namespace rhi::VK {
         if (probe.hasSamplerAnisotropy) baseFeatures.samplerAnisotropy = true;
         m_hasPipelineStatistics = m_physicalDevice.getFeatures().pipelineStatisticsQuery;
         baseFeatures.pipelineStatisticsQuery = m_hasPipelineStatistics;
+        // GPU-driven draws: many indirect draws per call, each with its own firstInstance.
+        baseFeatures.multiDrawIndirect = m_physicalDevice.getFeatures().multiDrawIndirect;
+        baseFeatures.drawIndirectFirstInstance = m_physicalDevice.getFeatures().drawIndirectFirstInstance;
 
-        // ---- the feature chain, member by member, linked only when wanted -------------------
+        // the feature chain, member by member, linked only when wanted
         vk::PhysicalDeviceFeatures2 f2{baseFeatures};
         vk::PhysicalDeviceVulkan11Features f11{};
         vk::PhysicalDeviceVulkan12Features f12{};
@@ -816,6 +816,7 @@ namespace rhi::VK {
                .setDescriptorBindingPartiallyBound(plan.bindless)
                .setDescriptorBindingVariableDescriptorCount(plan.bindless)
                .setRuntimeDescriptorArray(plan.bindless)
+               .setShaderSampledImageArrayNonUniformIndexing(plan.bindless)
                .setBufferDeviceAddress(plan.bufferDeviceAddress)
                .setDrawIndirectCount(plan.drawIndirectCount)
                .setHostQueryReset(plan.hostQueryReset);
@@ -829,7 +830,7 @@ namespace rhi::VK {
         }
 #if defined(VK_API_VERSION_1_4)
         if (plan.wantCore14) {
-            // RHI-V4: 1.4 features (host image copy; the rest of the 1.4 set stays at its
+            // 1.4 features (host image copy; the rest of the 1.4 set stays at its
             // spec defaults). VK_KHR_maintenance5 / 6 ride the extension list below.
             f14.setHostImageCopy(plan.hostImageCopy && !plan.extHostImageCopy);
             link(&f14);
@@ -847,7 +848,8 @@ namespace rhi::VK {
             fIndexingKhr.setDescriptorBindingSampledImageUpdateAfterBind(true)
                          .setDescriptorBindingPartiallyBound(true)
                          .setDescriptorBindingVariableDescriptorCount(true)
-                         .setRuntimeDescriptorArray(true);
+                         .setRuntimeDescriptorArray(true)
+                         .setShaderSampledImageArrayNonUniformIndexing(true);
             link(&fIndexingKhr);
         }
         if (plan.extBufferDeviceAddress) {
@@ -858,7 +860,7 @@ namespace rhi::VK {
             fHostResetKhr.setHostQueryReset(true);
             link(&fHostResetKhr);
         }
-        // RHI-V3: extended dynamic state below core 1.3 rides the EXT spelling (the extension
+        // Extended dynamic state below core 1.3 rides the EXT spelling (the extension
         // itself + its feature struct; at 1.3+ the dynamic stencil reference is core and the
         // extension stays off).
         if (!plan.wantCore13 && probe.extendedDynamicState) {
@@ -874,7 +876,7 @@ namespace rhi::VK {
             link(&fSync);
         }
 
-        // ---- device extensions: the required set + the plan's spellings ---------------------
+        // device extensions: the required set + their extension spellings
         std::vector<const char*> extensions = m_requiredDeviceExtensions;
         const auto wantExt = [&extensions](bool on, const char* name) {
             if (on) extensions.push_back(name);
@@ -888,9 +890,9 @@ namespace rhi::VK {
         wantExt(plan.extHostQueryReset, VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME);
         wantExt(plan.extDynamicRendering, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME); // C macros: see QueryDeviceProbe
         wantExt(plan.extSynchronization2, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
-        // RHI-V3: MSAA depth resolve on the render-pass tier (VK_KHR_depth_stencil_resolve,
+        // MSAA depth resolve on the render-pass tier (VK_KHR_depth_stencil_resolve,
         // core 1.2+ where the dynamic-rendering path resolves without any extension).
-        // RHI-V5 fix: on the Legacy tier (KHR dynamic rendering below core 1.3) the extension is
+        // On the Legacy tier (KHR dynamic rendering below core 1.3) the extension is
         // also a SPEC DEPENDENCY of VK_KHR_dynamic_rendering (with VK_KHR_format_feature_flags2),
         // so both ride along whenever the KHR spelling is enabled — validation rejected the bare
         // enable with VUID-01387 before.
@@ -912,7 +914,7 @@ namespace rhi::VK {
                 wantIfListed("VK_KHR_maintenance2");
             }
         }
-        // RHI-V4: the 1.4 maintenance extensions + the EXT spelling of host image copy (the
+        // The 1.4 maintenance extensions + the EXT spelling of host image copy (the
         // macros were renamed in the 1.4 headers, so the names ride as literals).
         if (plan.wantCore14) {
             wantExt(true, "VK_KHR_maintenance5");
@@ -933,12 +935,12 @@ namespace rhi::VK {
         m_enabledDeviceExtensions.assign(extensions.begin(), extensions.end());
         m_graphicsQueue = vk::raii::Queue(m_device, m_graphicsQueueIndex, 0);
         if (m_computeQueueIndex != ~0u) m_computeQueue = vk::raii::Queue(m_device, m_computeQueueIndex, 0);
-        // Phase 0: the transfer queue + the shared timeline semaphore (when the feature
+        // The transfer queue + the shared timeline semaphore (when the feature
         // could be enabled on this path; the fallback path keeps fences + binary semaphores).
         if (m_transferQueueIndex != ~0u) m_transferQueue = vk::raii::Queue(m_device, m_transferQueueIndex, 0);
         CreateTimelineSemaphore(plan.timelineSemaphore);
 
-        // ---- what actually came up (the Caps readers + the GPU report) ----------------------
+        // what actually came up (the Caps readers + the GPU report)
         m_profileTier = plan.renderPassFallback ? ProfileTier::Basic
                       : plan.wantCore13 ? ProfileTier::Standard
                       : ProfileTier::Legacy;
@@ -1018,6 +1020,9 @@ namespace rhi::VK {
         }
         m_hasPipelineStatistics = m_physicalDevice.getFeatures().pipelineStatisticsQuery;
         features.pipelineStatisticsQuery = m_hasPipelineStatistics;
+        // GPU-driven draws: many indirect draws per call, each with its own firstInstance.
+        features.multiDrawIndirect = m_physicalDevice.getFeatures().multiDrawIndirect;
+        features.drawIndirectFirstInstance = m_physicalDevice.getFeatures().drawIndirectFirstInstance;
 
         auto extensions = m_requiredDeviceExtensions;
         if (m_portabilitySubset) extensions.push_back("VK_KHR_portability_subset");
@@ -1033,7 +1038,7 @@ namespace rhi::VK {
         m_enabledDeviceExtensions.assign(extensions.begin(), extensions.end());
         m_graphicsQueue = vk::raii::Queue(m_device, m_graphicsQueueIndex, 0);
                 if (m_computeQueueIndex != ~0u) m_computeQueue = vk::raii::Queue(m_device, m_computeQueueIndex, 0);
-                // Phase 0: the transfer queue + the shared timeline semaphore (when the feature
+                // The transfer queue + the shared timeline semaphore (when the feature
                 // could be enabled on this path; the fallback path keeps fences).
                 if (m_transferQueueIndex != ~0u) m_transferQueue = vk::raii::Queue(m_device, m_transferQueueIndex, 0);
                 CreateTimelineSemaphore(false);
@@ -1057,7 +1062,7 @@ namespace rhi::VK {
     }
 
     void VulkanContext::CreateLogicalDevice() {
-        // RHI-V1..V4: roadmap profiles first (Modern tier, 1.3+ only), then the one
+        // Roadmap profiles first (Modern tier, 1.3+ only), then the one
         // version-driven path (1.0 -> 1.4, including the render-pass fallback tier), then the
         // bare-minimum Basic path for exotic loaders that answered none of the above.
         if (TryCreateDeviceWithProfiles()) return;
@@ -1069,14 +1074,14 @@ namespace rhi::VK {
     }
 
     void VulkanContext::CreateCommandPool() {
-        // Phase 0: "Replace per-buffer allocation with command pools that are per thread and per
+        // "Replace per-buffer allocation with command pools that are per thread and per
         // frame and reset each frame." The graphics pool (and every per-thread pool below) drops
         // eResetCommandBuffer for the cheaper eCreateFlags=0 + vkResetCommandPool per frame slot:
         // buffers are transient to their frame, never reset individually.
         vk::CommandPoolCreateInfo poolInfo{};
         poolInfo.queueFamilyIndex = m_graphicsQueueIndex;
         m_commandPool = vk::raii::CommandPool(m_device, poolInfo);
-        // R1 async compute: a second pool so command lists created for the async-compute
+        // Async compute: a second pool so command lists created for the async-compute
         // queue allocate from a family-compatible pool (vkQueueSubmit requires it). Individual
         // resets stay legal there (the pool keeps eResetCommandBuffer).
         if (m_computeQueueIndex != ~0u) {
@@ -1085,7 +1090,7 @@ namespace rhi::VK {
             computePoolInfo.queueFamilyIndex = m_computeQueueIndex;
             m_computePool = vk::raii::CommandPool(m_device, computePoolInfo);
         }
-        // Phase 0: the dedicated transfer family's pool (uploads record here).
+        // The dedicated transfer family's pool (uploads record here).
         if (m_transferQueueIndex != ~0u) {
             vk::CommandPoolCreateInfo transferPoolInfo{};
             transferPoolInfo.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
@@ -1095,11 +1100,11 @@ namespace rhi::VK {
         m_creatorThread = std::this_thread::get_id();
     }
 
-    // M0 MT recording: the calling thread's pool. The context-creating thread reuses the eagerly
+    // MT recording: the calling thread's pool. The context-creating thread reuses the eagerly
     // built one; every other recording thread gets its own, created once under the mutex. Vulkan
     // requires pools to be externally synchronized — concurrent vkAllocateCommandBuffers on ONE
     // pool is undefined behaviour, which is exactly what per-thread pools avoid.
-    // R1: the first family that takes COMPUTE but not GRAPHICS (a dedicated async-compute
+    // The first family that takes COMPUTE but not GRAPHICS (a dedicated async-compute
     // queue); ~0u when every compute-capable family is also the graphics family.
     uint32_t FindComputeOnlyQueue(const vk::PhysicalDevice& physicalDevice) {
         const std::vector<vk::QueueFamilyProperties> families = physicalDevice.getQueueFamilyProperties();
@@ -1110,7 +1115,7 @@ namespace rhi::VK {
         return ~0u;
     }
 
-    // Phase 0: the dedicated transfer family — TRANSFER but neither GRAPHICS nor COMPUTE
+    // The dedicated transfer family — TRANSFER but neither GRAPHICS nor COMPUTE
     // (the desktop DMA family; NVIDIA exposes one, AMD/Intel usually fold transfer into
     // compute). ~0u when the device has none (uploads then share the graphics queue).
     uint32_t VulkanContext::FindTransferOnlyQueue(const vk::PhysicalDevice& physicalDevice) {
@@ -1122,7 +1127,7 @@ namespace rhi::VK {
         return ~0u;
     }
 
-    // Phase 0: the shared timeline semaphore (feature timelineSemaphore, core 1.2). Created
+    // The shared timeline semaphore (feature timelineSemaphore, core 1.2). Created
     // once per device; the host advances the payload once per frame (ReleaseTimeline) and
     // every queue's submits signal the current value. Cross-queue waits become "wait for
     // timeline value N" instead of a binary-semaphore chain.
@@ -1159,7 +1164,7 @@ namespace rhi::VK {
             infos[filled].pQueuePriorities = &m_queuePriorities[filled];
             ++filled;
         }
-        // Phase 0: the dedicated transfer family joins the device when one exists.
+        // The dedicated transfer family joins the device when one exists.
         if (m_transferQueueIndex != ~0u && m_transferQueueIndex != m_graphicsQueueIndex
             && m_transferQueueIndex != m_computeQueueIndex) {
             infos[filled].queueFamilyIndex = m_transferQueueIndex;
@@ -1195,7 +1200,7 @@ namespace rhi::VK {
         if (m_window) exts = m_window->GetRequiredVulkanInstanceExtensions();
         if (m_enable_validations) exts.push_back(vk::EXTDebugUtilsExtensionName);
 
-        // RHI-V4: when this build carries a platform surface spelling, add its instance
+        // When this build carries a platform surface spelling, add its instance
         // extension so the DIRECT surface road (TryCreateSurfaceFromNativeHandles) exists even
         // when the window's callback only knows its own spellings. Added only when the loader
         // offers it (optional): without it the callback stays the only road.
@@ -1237,21 +1242,19 @@ namespace rhi::VK {
         return LogValidationMessage(static_cast<vk::DebugUtilsMessageSeverityFlagBitsEXT>(severity), vk::DebugUtilsMessageTypeFlagsEXT(type), pCallData->pMessage);
     }
 
-    // -----------------------------------------------------------------------------------------------
     // Memory: VMA (Vulkan Memory Allocator). One allocator per device; buffers and images are
     // created through vmaCreateBuffer / vmaCreateImage and destroyed with vmaDestroyBuffer /
     // vmaDestroyImage, which free the allocation together with the Vulkan object.
-    // -----------------------------------------------------------------------------------------------
 
     void VulkanContext::CreateVmaAllocator() {
         VmaAllocatorCreateInfo info{};
-        // Phase 3: track the driver-reported VRAM budget (GetMemoryBudget / the residency
+        // Track the driver-reported VRAM budget (GetMemoryBudget / the residency
         // planner) whenever the device exposes VK_EXT_memory_budget.
         if (HasExtension(m_physicalDevice.enumerateDeviceExtensionProperties(), "VK_EXT_memory_budget")) {
             info.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
             m_hasMemoryBudget = true;
         }
-        // RHI-V5 fix: when the bufferDeviceAddress feature was granted, the allocator must be
+        // When the bufferDeviceAddress feature was granted, the allocator must be
         // created with the matching VMA flag — vmaCreateBuffer asserts otherwise the moment a
         // buffer carries VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT (the Intel HD-620 test run
         // hit this in vma_mem_alloc.h). With the flag set, ordinary buffers keep working too.
@@ -1261,7 +1264,7 @@ namespace rhi::VK {
         info.instance = static_cast<VkInstance>(*m_instance);
         info.physicalDevice = static_cast<VkPhysicalDevice>(*m_physicalDevice);
         info.device = static_cast<VkDevice>(*m_device);
-        // Match the API version the device was created at (VMA knows 1.0..1.4; the plan's
+        // Match the API version the device was created at (VMA knows 1.0..1.4; the
         // effective version is already min(request, device) and never exceeds the headers).
         info.vulkanApiVersion = (std::min)(m_versionPlan.effectiveVersion, kMaxHeaderVersion);
         // VMA_DYNAMIC_VULKAN_FUNCTIONS is set in VmaUsage.hpp (VMA_STATIC_VULKAN_FUNCTIONS is 0:

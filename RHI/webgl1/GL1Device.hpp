@@ -89,7 +89,7 @@ namespace rhi::Gl1 {
         uint32_t FramesInFlight() const override { return 1; }
         uint64_t FrameIndex() const override { return m_frameIndex; }
 
-        // ---- backend-internal (command list, swapchain) ---------------------------------------------
+        // backend-internal (command list, swapchain)
         NativeWindow& GetWindow() const { return m_window; }
         GL1State& State() { return m_state; }
         const Gl1Features& Features() const { return m_features; }

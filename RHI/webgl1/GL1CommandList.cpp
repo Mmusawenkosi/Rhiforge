@@ -15,7 +15,7 @@ namespace rhi::Gl1 {
         RHI_LOG_ERROR("WebGL1 RHI: {} is not available in WebGL 1.0 (check DeviceCaps before recording it)", what);
     }
 
-    // ---- recording ---------------------------------------------------------------------------------
+    // recording
     void GL1CommandList::BeginRenderPass(const RenderPassDesc& d) { m_cmds.emplace_back(CmdBegin{d}); }
     void GL1CommandList::EndRenderPass() { m_cmds.emplace_back(CmdEnd{}); }
     void GL1CommandList::SetPipeline(PipelineHandle p) { m_cmds.emplace_back(CmdPipeline{p}); }
@@ -42,7 +42,7 @@ namespace rhi::Gl1 {
     }
     void GL1CommandList::RecordNative(std::function<void(const NativeCommandContext&)> fn) { m_cmds.emplace_back(CmdNativeFn{std::move(fn)}); }
 
-    // ---- replay ------------------------------------------------------------------------------------
+    // replay
     void GL1CommandList::Replay() {
         for (const Cmd& cmd : m_cmds) {
             std::visit([this](const auto& c) {
@@ -79,7 +79,7 @@ namespace rhi::Gl1 {
         m_cmds.clear();
     }
 
-    // ---- pass lifecycle ----------------------------------------------------------------------------
+    // pass lifecycle
     void GL1CommandList::DoBegin(const CmdBegin& c) {
         if (m_inPass) { RHI_LOG_ERROR("WebGL1 RHI: BeginRenderPass inside a render pass"); return; }
         m_inPass = true;
@@ -153,7 +153,7 @@ namespace rhi::Gl1 {
         g.count = c.dynamicCount;
     }
 
-    // ---- binding resolution ------------------------------------------------------------------------
+    // binding resolution
     void GL1CommandList::ApplyBindGroup(uint32_t set) {
         const AppliedGroup& applied = m_applied[set];
         const GL1Device::BindGroupRec* group = m_dev.GetBindGroup(applied.group);
@@ -274,7 +274,7 @@ namespace rhi::Gl1 {
             RHI_GL_CALL(glDrawElements, mode, static_cast<GLsizei>(c.indexCount), glType, ptr);
     }
 
-    // ---- copies ------------------------------------------------------------------------------------
+    // copies
     void GL1CommandList::DoCopyBuffer(const CmdCopyBuffer& c) {
         GL1Device::BufferRec* src = m_dev.GetBuffer(c.src);
         GL1Device::BufferRec* dst = m_dev.GetBuffer(c.dst);

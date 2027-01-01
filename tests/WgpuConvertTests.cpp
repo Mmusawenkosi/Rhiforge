@@ -20,7 +20,7 @@ TEST(WgpuConvert, TextureFormatsAreNotMixedUp) {
     EXPECT_EQ(ToWgpu(Format::RG8Unorm), WGPUTextureFormat_RG8Unorm);
     EXPECT_EQ(ToWgpu(Format::RGBA16Float), WGPUTextureFormat_RGBA16Float);
     EXPECT_EQ(ToWgpu(Format::RGBA32Float), WGPUTextureFormat_RGBA32Float);
-    // R1 compressed formats (the exact header spellings this test exists to catch).
+    // Compressed formats (the exact header spellings this test exists to catch).
     EXPECT_EQ(ToWgpu(Format::BC1RGBAUnorm), WGPUTextureFormat_BC1RGBAUnorm);
     EXPECT_EQ(ToWgpu(Format::BC3RGBAUnorm), WGPUTextureFormat_BC3RGBAUnorm);
     EXPECT_EQ(ToWgpu(Format::BC5RGUnorm), WGPUTextureFormat_BC5RGUnorm);

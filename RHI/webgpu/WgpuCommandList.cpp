@@ -41,7 +41,7 @@ namespace rhi::Wgpu {
             colors[i].storeOp = ToWgpu(d.colors[i].store);
             const auto& c = d.colors[i].clear; // used as given: the renderer already converted sRGB -> target space
             colors[i].clearValue = {c[0], c[1], c[2], c[3]};
-            // M0 MSAA resolve: native in WebGPU - the pass resolves into the single-sample view
+            // MSAA resolve: native in WebGPU - the pass resolves into the single-sample view
             // when the attachment is multisampled (depth resolve has no core equivalent: caps false).
             if (d.colors[i].resolveTarget) {
                 const WgpuDevice::TextureRec* r = m_dev.m_textures.Get(d.colors[i].resolveTarget);
@@ -133,10 +133,10 @@ namespace rhi::Wgpu {
         const WgpuDevice::PipelineRec* p = m_dev.m_pipelines.Get(pipeline);
         if (!m_pass || !p) return;
         wgpuRenderPassEncoderSetPipeline(m_pass, p->pipeline.get());
-        // M0: WebGPU has no pipeline-static stencil reference, so the pipeline's initial value
+        // WebGPU has no pipeline-static stencil reference, so the pipeline's initial value
         // becomes current on the pass encoder at bind time (SetStencilReference can change it later)
         wgpuRenderPassEncoderSetStencilReference(m_pass, p->stencilReference);
-        // M0 push constants: the reserved group index comes from the pipeline's layout.
+        // Push constants: the reserved group index comes from the pipeline's layout.
         if (const WgpuDevice::PipelineLayoutRec* pl = m_dev.m_pipelineLayouts.Get(p->layout))
             m_pushGroupIndex = pl->pushGroupIndex;
     }
@@ -201,7 +201,7 @@ namespace rhi::Wgpu {
         wgpuRenderPassEncoderDrawIndexed(m_pass, indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
     }
 
-    // ---- GPU-driven / indirect draws (core WebGPU; the args buffer carries the counts) ------------
+    // GPU-driven / indirect draws (core WebGPU; the args buffer carries the counts)
     void WgpuCommandList::DrawIndirect(BufferHandle argsBuffer, uint64_t offset) {
         const WgpuDevice::BufferRec* args = m_dev.m_buffers.Get(argsBuffer);
         if (!m_pass || !args) return;
@@ -216,7 +216,7 @@ namespace rhi::Wgpu {
         wgpuRenderPassEncoderDrawIndexedIndirect(m_pass, args->buffer.get(), offset);
     }
 
-    // ---- compute ---------------------------------------------------------------------------------
+    // compute
     void WgpuCommandList::BeginComputePass(const char* name) {
         if (m_pass) { RHI_LOG_ERROR("WebGPU RHI: BeginComputePass inside a render pass"); return; }
         if (m_computePass) { RHI_LOG_ERROR("WebGPU RHI: BeginComputePass inside a compute pass"); return; }
@@ -255,7 +255,7 @@ namespace rhi::Wgpu {
         wgpuComputePassEncoderDispatchWorkgroupsIndirect(m_computePass, args->buffer.get(), offset);
     }
 
-    // M0: the values land in the shared ring immediately (queue-ordered: before this list's
+    // The values land in the shared ring immediately (queue-ordered: before this list's
     // submit), and the reserved group rebinds at the next draw / dispatch with the slot's offset.
     void WgpuCommandList::SetPushConstants(ShaderStage stages, std::span<const std::byte> data) {
         (void)stages; // WebGPU's reserved push-constants group covers the layout's whole declared
@@ -289,7 +289,7 @@ namespace rhi::Wgpu {
         WGPUTexelCopyTextureInfo destination = {};
         destination.texture = t->texture.get();
         destination.mipLevel = c.mipLevel;
-        // M0: origin.z is the base array layer (2D array / cube) or depth position (volume).
+        // origin.z is the base array layer (2D array / cube) or depth position (volume).
         destination.origin = {c.x, c.y, c.z};
         destination.aspect = WGPUTextureAspect_All;
         const WGPUExtent3D extent = {c.width, c.height, c.depthOrLayers};
@@ -306,7 +306,7 @@ namespace rhi::Wgpu {
         WGPUTexelCopyTextureInfo source = {};
         source.texture = t->texture.get();
         source.mipLevel = c.mipLevel;
-        source.origin = {c.x, c.y, c.z}; // M0: base array layer / depth position
+        source.origin = {c.x, c.y, c.z}; // Base array layer / depth position
         source.aspect = WGPUTextureAspect_All;
         WGPUTexelCopyBufferInfo destination = {};
         destination.buffer = b->buffer.get();
@@ -337,7 +337,7 @@ namespace rhi::Wgpu {
         wgpuCommandEncoderCopyTextureToTexture(Encoder(), &source, &destination, &extent);
     }
 
-    // Phase 3 task 1: GenerateMipmaps as a GPU downsample chain. WebGPU has no blit / automatic
+    // Task 1: GenerateMipmaps as a GPU downsample chain. WebGPU has no blit / automatic
     // mips, so each level i is RENDERED from level i-1 by a tiny internal pipeline: a fullscreen
     // triangle that samples the source level with a LINEAR sampler (the GPU's bilinear filter is
     // the 2x2 box filter of the box downsample), one render pass per level, the pass's viewport
@@ -358,7 +358,7 @@ namespace rhi::Wgpu {
 
         if (!IsRgba8(t->desc.format)) {
             // The internal pipeline samples as texture_2d<f32> and writes rgba8unorm — the
-            // filterable-format subset the plan names for the blit chain ("RGBA8 and sRGB").
+            // filterable-format subset used by the blit chain ("RGBA8 and sRGB").
             RHI_LOG_ERROR("WebGPU RHI: GenerateMipmaps supports RGBA8 / sRGB8 textures, not {} ('{}')",
                              ToString(t->desc.format), t->desc.name ? t->desc.name : "");
             return;
@@ -433,7 +433,7 @@ namespace rhi::Wgpu {
         }
     }
 
-    // M0: the scaled blit. WebGPU has no blit API — this renders the source rect into the
+    // The scaled blit. WebGPU has no blit API — this renders the source rect into the
     // destination rect through the device's internal blit pipeline (EnsureBlitPipeline), with
     // the rects in a dynamic-offset params uniform. loadOp Load keeps everything the draw does
     // not cover: a partial destination rect must not clear the rest of the target.
@@ -526,12 +526,17 @@ namespace rhi::Wgpu {
         WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(Encoder(), &passDesc);
         wgpuRenderPassEncoderSetPipeline(pass, m_dev.BlitPipeline(dst->desc.format));
         wgpuRenderPassEncoderSetBindGroup(pass, 0, group.get(), 1, &dynamicOffset);
+        // The triangle overshoots the destination rect: cut it off there (clamped, as WebGPU requires).
+        const auto clip = [](int64_t v, uint32_t limit) { return static_cast<uint32_t>(std::clamp<int64_t>(v, 0, limit)); };
+        const uint32_t x0 = clip(dr.x, dw), x1 = clip(int64_t{dr.x} + dr.width, dw);
+        const uint32_t y0 = clip(dr.y, dh), y1 = clip(int64_t{dr.y} + dr.height, dh);
+        wgpuRenderPassEncoderSetScissorRect(pass, x0, y0, x1 - x0, y1 - y0);
         wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0); // the remapped fullscreen triangle
         wgpuRenderPassEncoderEnd(pass);
         wgpuRenderPassEncoderRelease(pass);
     }
 
-    // M0: queries. The timestamp lands at its exact place of the stream — the pass encoder while
+    // queries. The timestamp lands at its exact place of the stream — the pass encoder while
     // a pass is open (Dawn's pass encoders carry writeTimestamp), the command encoder otherwise.
     void WgpuCommandList::WriteTimestamp(QueryPoolHandle pool, uint32_t index) {
         const WgpuDevice::QueryPoolRec* rec = m_dev.m_queryPools.Get(pool);
@@ -574,7 +579,7 @@ namespace rhi::Wgpu {
         fn(ctx);
     }
 
-    // Phase 6: debug groups on whichever encoder is live — the pass encoder while a pass is open
+    // Debug groups on whichever encoder is live — the pass encoder while a pass is open
     // (the label then scopes the pass's own commands in the capture), the command encoder otherwise.
     void WgpuCommandList::PushDebugGroup(const char* name) {
         if (!name) return;

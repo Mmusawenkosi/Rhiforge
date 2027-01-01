@@ -2,7 +2,7 @@
 //   draws  CPU cost per draw: a grid of triangles, one draw call each (default 1000).
 //   fill   pixel throughput: full-screen layers, the last one visible (default 8).
 //   churn  create and destroy a buffer and a texture per item per frame (default 4).
-//          No depth textures: D3D12 has a known depth-view slot overflow (plan task 1.2).
+//          No depth textures: D3D12 has a known depth-view slot overflow.
 #include "scenes/Workloads.hpp"
 #include <span>
 #include <vector>

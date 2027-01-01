@@ -5,20 +5,18 @@
 
 #include <vulkan/vulkan.h>
 
-// RHI-V1..V4 (TitanForge_RHI_Standalone_Plan.pdf, section 4.1): ONE Vulkan backend that can
-// target devices from API 1.0 up to 1.4, enabling the highest feature set the physical device
+// One Vulkan backend that targets devices from API 1.0 up to 1.4, enabling the highest feature set the physical device
 // and the requested API version allow. Feature chains are built dynamically; missing extensions
 // degrade gracefully via Caps.
 //
 // Everything in this header is a PURE function of (requested version, loader version, what the
 // physical device reports): no Vulkan calls, no device, no window. That is what makes the
-// version matrix testable headless (tests/VulkanVersionMatrixTests.cpp runs every requested
-// version against every device level, exactly like the plan's "golden: create device at each
-// version; Caps report correctly" — the mock half of the CI matrix; lavapipe is the real half).
+// version matrix testable headless (tests/VulkanTests.cpp runs every requested
+// version against every device level, and checks the reported Caps — the mock half of the CI matrix; lavapipe is the real half).
 
 namespace rhi::VK {
 
-    // ---- packed VK-style versions (major << 22 | minor << 12 | patch) ----------------------------------------------
+    // packed VK-style versions (major << 22 | minor << 12 | patch)
     constexpr uint32_t PackVersion(uint32_t major, uint32_t minor, uint32_t patch = 0) {
         return (major << 22u) | (minor << 12u) | patch;
     }
@@ -49,7 +47,7 @@ namespace rhi::VK {
         return clamped;
     }
 
-    // ---- what the physical device reports (queried once, before any decision) -------------------------
+    // what the physical device reports (queried once, before any decision)
     struct DeviceProbe {
         uint32_t apiVersion = 0;              // VkPhysicalDeviceProperties::apiVersion
         bool hasSamplerAnisotropy = false;
@@ -85,7 +83,7 @@ namespace rhi::VK {
         bool requireSwapchain = true;
     };
 
-    // ---- the decision ---------------------------------------------------------------------------------
+    // the decision
     struct VersionPlan {
         uint32_t effectiveVersion = 0;     // min(requested, device): what Caps.apiVersion reports
         bool meetsRequest = false;         // the device provides at least the requested version

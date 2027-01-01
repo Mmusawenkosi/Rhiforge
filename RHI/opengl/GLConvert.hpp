@@ -2,8 +2,7 @@
 #pragma once
 
 // RHI -> OpenGL enum / state translation. Pure functions (no context needed). Where they are
-// pure value tables, GLConvertTests pins them; where they name real GL constants, the fake
-// GL header (the tests' fake, see RHI_GL_FAKE_HEADER) defines the same tokens so the same source compiles.
+// pure value tables.
 
 #include "RHI/Descriptors.hpp"
 #include "RHI/Types.hpp"
@@ -25,12 +24,12 @@ namespace rhi::Gl {
     GLenum ToGl(CullMode c);       // GL_NONE / GL_FRONT / GL_BACK
     GLenum ToGl(FrontFace f);      // GL_CCW / GL_CW
     GLenum ToGl(CompareOp op);     // GL_NEVER ... GL_ALWAYS
-    GLenum ToGl(StencilOp op);     // GL_KEEP / GL_ZERO / GL_REPLACE / ... (M0 stencil)
+    GLenum ToGl(StencilOp op);     // GL_KEEP / GL_ZERO / GL_REPLACE / ... (stencil)
     GLenum ToGl(BlendFactor f);
     GLenum ToGl(BlendOp op);       // GL_FUNC_ADD / SUBTRACT / REVERSE_SUBTRACT / MIN / MAX
     GLenum ToGl(FilterMode f);     // GL_NEAREST / GL_LINEAR
     GLenum ToGl(AddressMode m);    // GL_REPEAT / GL_MIRRORED_REPEAT / GL_CLAMP_TO_EDGE
-    // M0: the GL binding target of a texture dimension. Cubes upload face-by-face through
+    // The GL binding target of a texture dimension. Cubes upload face-by-face through
     // GL_TEXTURE_CUBE_MAP_POSITIVE_X + i; arrays and volumes upload through glTex(Sub)Image3D.
     GLenum ToGlTarget(TextureViewDimension d);
     GLenum ToGlBufferTarget(BufferUsage u, MemoryType memory); // the buffer's GL target

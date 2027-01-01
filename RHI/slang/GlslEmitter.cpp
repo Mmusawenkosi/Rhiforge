@@ -82,6 +82,29 @@ namespace rhi::slangc {
         }
     }
 
+    void ReadStorageFormats(const std::string& spirv, ShaderPack& pack) {
+        std::vector<uint32_t> words(spirv.size() / 4);
+        std::memcpy(words.data(), spirv.data(), words.size() * 4);
+        const spirv_cross::Compiler reflection(words);
+        const spirv_cross::ShaderResources resources = reflection.get_shader_resources();
+        for (ShaderPack::Resource& r : pack.resources) {
+            if (r.kind != ShaderPack::Kind::StorageTexture) continue;
+            bool found = false;
+            for (const auto& image : resources.storage_images) {
+                if (reflection.get_decoration(image.id, spv::DecorationDescriptorSet) != r.set
+                    || reflection.get_decoration(image.id, spv::DecorationBinding) != r.binding) continue;
+                switch (reflection.get_type(image.base_type_id).image.format) {
+                    case spv::ImageFormatRgba8: r.storageFormat = Format::RGBA8Unorm; break;
+                    case spv::ImageFormatRgba16f: r.storageFormat = Format::RGBA16Float; break;
+                    case spv::ImageFormatRgba32f: r.storageFormat = Format::RGBA32Float; break;
+                    default: throw std::runtime_error("'" + r.name + "': declare [format(\"rgba8\")], rgba16f or rgba32f");
+                }
+                found = true;
+            }
+            if (!found) throw std::runtime_error("'" + r.name + "': the storage texture is never written");
+        }
+    }
+
     void EmitGlsl(const std::string& spirv, const std::vector<std::pair<const char*, std::string>>& stages, ShaderPack& pack) {
         std::vector<uint32_t> words(spirv.size() / 4);
         std::memcpy(words.data(), spirv.data(), words.size() * 4);

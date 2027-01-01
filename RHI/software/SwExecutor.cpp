@@ -68,7 +68,7 @@ namespace rhi::Software {
         }
     }
 
-    // ---- passes ----------------------------------------------------------------------------------------------
+    // passes
     void Executor::Handle(const CmdBeginRenderPass& c) {
         m_pass = PassState{};
         m_pass.active = true;
@@ -131,7 +131,7 @@ namespace rhi::Software {
         ResetBindings();
     }
 
-    // ---- state -----------------------------------------------------------------------------------------------
+    // state
     void Executor::Handle(const CmdSetPipeline& c) {
         m_pipeline = c.pipeline;
         if (const SwPipeline* p = m_pools.pipelines.Get(c.pipeline)) m_stencilRef = p->desc.depthStencil.stencilReference;
@@ -157,7 +157,7 @@ namespace rhi::Software {
     void Executor::Handle(const CmdPushDebugGroup&) { ++counters.debugGroups; }
     void Executor::Handle(const CmdPopDebugGroup&) {}
 
-    // ---- draws -----------------------------------------------------------------------------------------------
+    // draws
     void Executor::Handle(const CmdDraw& c) { DoDraw({false, c.vertexCount, c.instanceCount, c.firstVertex, c.firstInstance, 0}); }
     void Executor::Handle(const CmdDrawIndexed& c) { DoDraw({true, c.indexCount, c.instanceCount, c.firstIndex, c.firstInstance, c.baseVertex}); }
 
@@ -204,7 +204,7 @@ namespace rhi::Software {
         }
     }
 
-    // ---- compute ---------------------------------------------------------------------------------------------
+    // compute
     void Executor::Handle(const CmdBeginComputePass&) { ResetBindings(); }
     void Executor::Handle(const CmdEndComputePass&) { ResetBindings(); }
     void Executor::Handle(const CmdSetComputePipeline& c) { m_computePipeline = c.pipeline; }
@@ -235,7 +235,7 @@ namespace rhi::Software {
         RunDispatch(a.x, a.y, a.z);
     }
 
-    // ---- copies ----------------------------------------------------------------------------------------------
+    // copies
     void Executor::Handle(const CmdCopyBuffer& c) {
         SwBuffer* src = m_pools.buffers.Get(c.src);
         SwBuffer* dst = m_pools.buffers.Get(c.dst);
@@ -346,7 +346,7 @@ namespace rhi::Software {
         if (SwTexture* t = m_pools.textures.Get(c.texture)) GenerateMipChain(*t);
     }
 
-    // ---- queries ---------------------------------------------------------------------------------------------
+    // queries
     void Executor::Handle(const CmdWriteTimestamp& c) {
         SwQueryPool* pool = m_pools.queryPools.Get(c.pool);
         if (!pool || c.index >= pool->desc.capacity || pool->desc.kind != QueryKind::Timestamps) return;

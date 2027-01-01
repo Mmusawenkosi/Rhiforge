@@ -47,21 +47,21 @@ namespace rhi::Vk {
         void CopyBufferToTexture(BufferHandle src, TextureHandle dst, const TextureCopy& copy) override;
         void CopyTextureToBuffer(TextureHandle src, BufferHandle dst, const TextureCopy& copy) override; // golden-image / readback road
         void GenerateMipmaps(TextureHandle texture) override;
-        void BlitTexture(const BlitRegion& region) override; // M0: the scaled blit (vkCmdBlitImage)
-        // M0: queries — the exact place of the stream (inside passes included); a statistics
+        void BlitTexture(const BlitRegion& region) override; // The scaled blit (vkCmdBlitImage)
+        // Queries — the exact place of the stream (inside passes included); a statistics
         // pool's BeginQuery/EndQuery brackets what the counters measure.
         void WriteTimestamp(QueryPoolHandle pool, uint32_t index) override;
         void BeginQuery(QueryPoolHandle pool, uint32_t index) override;
         void EndQuery(QueryPoolHandle pool, uint32_t index) override;
-        void SetPushConstants(ShaderStage stages, std::span<const std::byte> data) override; // M0: native vkCmdPushConstants
-        // Phase 6: debug groups through VK_EXT_debug_utils (enabled with validation / debug
+        void SetPushConstants(ShaderStage stages, std::span<const std::byte> data) override; // Native vkCmdPushConstants
+        // Debug groups through VK_EXT_debug_utils (enabled with validation / debug
         // builds). Without the extension the calls are skipped — captures are named exactly in
         // the builds that debug, at zero cost in the ones that do not.
         void PushDebugGroup(const char* name) override;
         void PopDebugGroup() override;
         void RecordNative(std::function<void(const NativeCommandContext&)> fn) override;
 
-        // Phase 1: parallel recording. BeginSecondary allocates a SECONDARY command buffer from
+        // Parallel recording. BeginSecondary allocates a SECONDARY command buffer from
         // the CALLING thread's pool (per-thread pools make the recording concurrent); the
         // primary executes them with ExecuteSecondaries in the given order. JOIN the recording
         // threads before Finish / ExecuteSecondaries / Submit: a command pool is externally
@@ -73,7 +73,7 @@ namespace rhi::Vk {
         struct Finished {
             vk::raii::CommandBuffer commandBuffer;
             bool touchesPresentable = false; // renders into a swapchain image: waits for the acquire, signals present
-            // Phase 1: the executed secondary buffers — alive (in flight) until the frame fence
+            // The executed secondary buffers — alive (in flight) until the frame fence
             // retires them, exactly like the primary. Freed back into their (per-thread) pools.
             std::vector<vk::raii::CommandBuffer> secondaries;
         };
@@ -83,28 +83,28 @@ namespace rhi::Vk {
         private:
         const vk::raii::CommandBuffer& Cb(); // allocates and begins on first use
         void FlushBindGroups();
-        // RHI-V3 (render-pass tier): closes the open pass with the tier's spelling.
+        // Closes the open pass with the tier's spelling.
         void EndOpenPass();
 
-        // RHI-V3 (render-pass tier): the traditional VkRenderPass road. Builds (cached) pass +
+        // The traditional VkRenderPass road. Builds (cached) pass +
         // framebuffer, records it, and queues colour MSAA resolves as post-pass blits.
         void LegacyBeginRenderPass(const RenderPassDesc& d);
 
-        // Phase 0: per-subresource barrier emission. Whole-image transitions keep the legacy
+        // per-subresource barrier emission. Whole-image transitions keep the legacy
         // one-barrier path (BeginRenderPass etc.); windowed ones (a mip chain, one cascade
         // layer, one copied level) go through these so the rest of the image is untouched.
         void TransitionWindow(VulkanDevice::TextureRec& t, const SubresourceRange& window, Usage to);
-        // Phase 0: buffer usage tracking. The last BufferState per buffer, and the barrier
+        // Buffer usage tracking. The last BufferState per buffer, and the barrier
         // between it and the next use (vk::BufferMemoryBarrier2, not a global memory barrier).
         void TransitionBuffer(VulkanDevice::BufferRec& b, BufferState to, vk::DeviceSize offset, vk::DeviceSize size);
 
         VulkanDevice& m_dev;
         QueueType m_queue = QueueType::Graphics;
-        // RHI-V3: the tier is fixed per device (Synchronization2 and dynamic rendering ride
+        // The tier is fixed per device (Synchronization2 and dynamic rendering ride
         // together at creation): one bool decides barrier spelling, another the pass spelling.
         const bool m_sync2 = m_dev.Context().HasSynchronization2();
         std::optional<vk::raii::CommandBuffer> m_cb;
-        // Phase 1: the open secondary command buffers (allocation slot order). Each slot's raii
+        // The open secondary command buffers (allocation slot order). Each slot's raii
         // buffer is moved into Finished::secondaries at Finish so it outlives the submission.
         struct SecondarySlot {
             std::optional<vk::raii::CommandBuffer> cb;
@@ -114,15 +114,15 @@ namespace rhi::Vk {
         bool m_inPass = false;
         bool m_inCompute = false;      // a compute pass is open (bind point / state machine)
         bool m_touchesPresentable = false;
-        uint32_t m_debugDepth = 0;     // Phase 6: balanced debug groups even without the extension
+        uint32_t m_debugDepth = 0;     // Balanced debug groups even without the extension
         std::vector<TextureHandle> m_presentables; // swapchain images used by this list
-        // Phase 0: buffer usage tracking (per list; the device-wide view merges at submit):
+        // Buffer usage tracking (per list; the device-wide view merges at submit):
         // last usage per bound buffer, for real buffer barriers instead of global ones.
         std::unordered_map<uint32_t, BufferState> m_bufferStates;
-        std::vector<TextureHandle> m_passAttachments; // this pass's attachments (Phase 7:
+        std::vector<TextureHandle> m_passAttachments; // this pass's attachments (
             // EndRenderPass moves the sampled ones to ShaderRead, so a later pass can present the
             // scene target (post) and sample the shadow map (lit) — render-to-texture-then-sample)
-        // RHI-V3 (render-pass tier): colour MSAA resolves ride POST-PASS blits (subpass resolve
+        // Colour MSAA resolves ride POST-PASS blits (subpass resolve
         // attachments would break pipeline compatibility): msaa source -> single-sample target.
         struct LegacyResolve { TextureHandle source; TextureHandle target; };
         std::vector<LegacyResolve> m_legacyResolves;

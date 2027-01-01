@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// Loads the .rshader packs written by tools/rhi_shaderc.py.
+// Loads the .rshader packs written by rhi_slangc. The format is a text header, then the blob bytes:
+//     RSHADER 2                                  (version 1 files still load)
+//     res <set> <binding> <uniform|storage|texture|depth|sampler|image> <v|f|vf> <name>
+//     dim <set> <binding> <2darray|cube|3d>   (after its res line; absent = 2D)
+//     count <set> <binding> <n>                  (array length, 0 = unsized; absent = 1)
+//     format <set> <binding> <rgba8|rgba16f|rgba32f>   (required for image: a write-only storage texture)
+//     vin <location> <float1-4|uint1> <name>
+//     push <bytes>
+//     blob <target> <all|vert|frag|comp> <entry> <offset> <size>
+//     end
+// Blob offsets count from the first byte after the "end" line.
 //
 //     auto shader = rhi::ShaderProgram::LoadFile(*device, "shaders/tint.rshader");
 //     auto group  = shader.CreateBindGroup("material", {{"tint", buffer}, {"albedo", texture}, {"samp", sampler}});
@@ -23,8 +33,8 @@ namespace rhi {
 
     // The parsed file. Needs no device.
     struct ShaderPack {
-        enum class Kind : uint8_t { Uniform, Storage, Texture, Depth, Sampler };
-        struct Resource { uint32_t set = 0, binding = 0; Kind kind = Kind::Uniform; ShaderStage stages = ShaderStage::None; std::string name; };
+        enum class Kind : uint8_t { Uniform, Storage, Texture, Depth, Sampler, StorageTexture };
+        struct Resource { uint32_t set = 0, binding = 0; Kind kind = Kind::Uniform; ShaderStage stages = ShaderStage::None; std::string name; TextureViewDimension viewDimension = TextureViewDimension::D2; uint32_t count = 1; Format storageFormat = Format::RGBA8Unorm; };
         struct VertexInput { uint32_t location = 0; VertexFormat format = VertexFormat::Float32x3; std::string name; };
         struct Blob { std::string target, stage, entry, data; };
 
@@ -39,7 +49,7 @@ namespace rhi {
         static ShaderPack Parse(std::span<const std::byte> bytes);
         const Blob* Find(std::string_view target, std::string_view stage) const;
 
-        // RHI-S4 (hot reload): true when `newer` may replace this pack without invalidating the
+        // True when `newer` may replace this pack without invalidating the
         // program's bind groups or pipelines — an identical resource table (set, binding, kind,
         // name, stages), vertex inputs and push size. The BLOBS may differ freely: new bytecode
         // under the same layout is the whole point of a no-tear reload.
@@ -64,6 +74,7 @@ namespace rhi {
         bool openglES = false;
 #endif
         std::vector<std::string> dynamicBuffers; // full resource names bound with a dynamic offset
+        uint32_t bindlessCapacity = 256; // largest length of an unsized texture array
         const char* name = "";
     };
 
@@ -72,7 +83,7 @@ namespace rhi {
         static ShaderProgram Load(IDevice& device, std::span<const std::byte> bytes, const ShaderLoadOptions& options = {});
         static ShaderProgram LoadFile(IDevice& device, const std::string& path, const ShaderLoadOptions& options = {});
 
-        // RHI-S4 (hot reload): re-parses `bytes` and swaps this program's shaders, bind layouts
+        // re-parses `bytes` and swaps this program's shaders, bind layouts
         // and pipeline layout for the new pack's — the editor/tools path that recompiles and
         // swaps PSOs without tearing. Order matters: the new device objects are created FIRST, so
         // a malformed pack, an INCOMPATIBLE layout (LayoutCompatible == false: bind groups built
@@ -101,6 +112,7 @@ namespace rhi {
 
         uint32_t SetIndex(std::string_view block) const; // the index for ICommandList::SetBindGroup
         PipelineLayoutHandle Layout() const { return m_layout; }
+        BindLayoutHandle SetLayout(uint32_t set) const { return set < m_sets.size() ? m_sets[set] : BindLayoutHandle{}; }
         const ShaderPack& Pack() const { return m_pack; }
 
         private:

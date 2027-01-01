@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
-#if defined(__EMSCRIPTEN__) && !defined(RHI_GL_FAKE)
+#if defined(__EMSCRIPTEN__)
     #include <emscripten/html5.h>
 #endif
 
@@ -18,9 +18,13 @@
 #include "RHI/Log.hpp"
 #include "RHI/NativeWindow.hpp"
 
-#if !defined(RHI_GL_FAKE) && !defined(RHI_GLES)
-    #error "RHI/webgl1 is the browser (Emscripten) OpenGL ES 2.0 backend: build it with TITAN_ENABLE_WEBGL1 on an Emscripten toolchain (or against the fake GL)."
+#if !defined(RHI_GLES)
+    #error "RHI/webgl1 is the browser (Emscripten) OpenGL ES 2.0 backend: build it with TITAN_ENABLE_WEBGL1 on an Emscripten toolchain."
 #endif
+
+#include "kInternalGl1Blit_fs.hpp"
+#include "kInternalGl1Blit_fsEmpty.hpp"
+#include "kInternalGl1Blit_vs.hpp"
 
 namespace rhi::Gl1 {
     namespace {
@@ -44,7 +48,7 @@ namespace rhi::Gl1 {
         // extension at context creation by default; asking again is idempotent and makes the
         // dependency explicit (and survives -sGL_... configurations that disable the default).
         void EnableExtension(const char* name) {
-#if defined(__EMSCRIPTEN__) && !defined(RHI_GL_FAKE)
+#if defined(__EMSCRIPTEN__)
             emscripten_webgl_enable_extension(emscripten_webgl_get_current_context(), name);
 #else
             (void)name;
@@ -70,30 +74,15 @@ namespace rhi::Gl1 {
             return shader;
         }
 
-        // The fragment stage of a depth-only pipeline: a WebGL 1.0 program always needs one.
-        const char* kEmptyFragment = "precision mediump float;\nvoid main() {}\n";
-
-        // The fullscreen blit used by BlitTexture (ES 2.0 has no glBlitFramebuffer).
-        const char* kBlitVertex =
-            "attribute vec2 aPos;\n"
-            "uniform vec4 uUv; // xy = scale, zw = offset (dst triangle space -> source uv)\n"
-            "varying vec2 vUv;\n"
-            "void main() {\n"
-            "    gl_Position = vec4(aPos, 0.0, 1.0);\n"
-            "    vUv = (aPos * 0.5 + 0.5) * uUv.xy + uUv.zw;\n"
-            "}\n";
-        const char* kBlitFragment =
-            "precision mediump float;\n"
-            "varying vec2 vUv;\n"
-            "uniform sampler2D uSrc;\n"
-            "void main() { gl_FragColor = texture2D(uSrc, vUv); }\n";
+        // GLSL ES 1.00 generated at build time from shaders/internal/webgl1_blit.slang.
+        const char* Source(const unsigned char* bytes) { return reinterpret_cast<const char*>(bytes); }
     }
 
     std::unique_ptr<IDevice> CreateGL1Device(const DeviceConfig& config, NativeWindow& window) {
         return std::make_unique<GL1Device>(config, window);
     }
 
-    // -------------------------------------------------------------------------------------------- context
+    // context
     GL1Device::GL1Device(const DeviceConfig& config, NativeWindow& window) : m_window(window) {
         CreateContext(config.vsync);
         FillCaps();
@@ -177,7 +166,7 @@ namespace rhi::Gl1 {
         m_caps.anisotropy = f.anisotropy;
         m_caps.timestampQueries = false;   // EXT_disjoint_timer_query has a different API shape; not wired
         m_caps.pipelineStatistics = false;
-        m_caps.asyncReadback = false;
+        m_caps.asyncReadback = true; // IDevice fallback: blocking, delivered at once
         m_caps.maxPushConstantsSize = 128;
         m_caps.indirectDraw = false;
         m_caps.indirectFirstInstance = false;
@@ -260,7 +249,7 @@ namespace rhi::Gl1 {
         return out;
     }
 
-    // -------------------------------------------------------------------------------------------- buffers
+    // buffers
     BufferHandle GL1Device::CreateBuffer(const BufferDesc& d, std::span<const std::byte> initial) {
         if (HasFlag(d.usage, BufferUsage::Storage)) {
             RHI_LOG_ERROR("WebGL1 RHI: storage buffers do not exist in ES 2.0 ('{}')", Name(d.name));
@@ -351,7 +340,7 @@ namespace rhi::Gl1 {
         return std::vector<std::byte>(b->shadow.begin() + static_cast<ptrdiff_t>(offset), b->shadow.begin() + static_cast<ptrdiff_t>(end));
     }
 
-    // -------------------------------------------------------------------------------------------- textures
+    // textures
     bool GL1Device::UploadLevel(TextureRec& rec, uint32_t level, uint32_t face, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
                                 const void* data, size_t bytes, bool sub) {
         const StallTimer stall{"texture upload", Name(rec.desc.name), bytes};
@@ -531,7 +520,7 @@ namespace rhi::Gl1 {
         rec.appliedMin = min; rec.appliedMag = mag; rec.appliedWrapS = wrapS; rec.appliedWrapT = wrapT; rec.appliedAniso = aniso;
     }
 
-    // -------------------------------------------------------------------------------------------- shaders, layouts, groups
+    // shaders, layouts, groups
     ShaderHandle GL1Device::CreateShader(const ShaderDesc& d) {
         if (d.language != ShaderLanguage::GLSL_ES) {
             RHI_LOG_ERROR("WebGL1 RHI: shader '{}' is {} - WebGL 1.0 compiles GLSL ES 1.00 only", Name(d.name), "not GLSL_ES");
@@ -708,7 +697,7 @@ namespace rhi::Gl1 {
         GLuint vsId = 0, fsId = 0;
         try {
             vsId = CompileStage1(GL_VERTEX_SHADER, vs->source, std::string(name) + " (vertex)");
-            fsId = CompileStage1(GL_FRAGMENT_SHADER, fs ? fs->source : std::string(kEmptyFragment), std::string(name) + " (fragment)");
+            fsId = CompileStage1(GL_FRAGMENT_SHADER, fs ? fs->source : std::string(Source(kInternalGl1Blit_fsEmpty)), std::string(name) + " (fragment)");
         } catch (const std::exception& e) {
             if (vsId) RHI_GL_CALL(glDeleteShader, vsId);
             RHI_LOG_ERROR("{}", e.what());
@@ -789,7 +778,7 @@ namespace rhi::Gl1 {
         return m_pipelines.Allocate(std::move(rec));
     }
 
-    // -------------------------------------------------------------------------------------------- uniform emulation
+    // uniform emulation
     namespace {
         // Reads `count` GL elements of a std140 member into a tight float / int array and uploads them.
         void UploadMember(const UniformMember& m, const std::byte* src) {
@@ -853,7 +842,7 @@ namespace rhi::Gl1 {
         state.valid = true;
     }
 
-    // -------------------------------------------------------------------------------------------- framebuffers, helpers
+    // framebuffers, helpers
     GLuint GL1Device::FboFor(const std::vector<TextureHandle>& colors, TextureHandle depth) {
         std::vector<uint32_t> key;
         for (TextureHandle c : colors) key.push_back(c.value);
@@ -936,8 +925,8 @@ namespace rhi::Gl1 {
     GLuint GL1Device::BlitProgram(GLint& uvLocation) {
         if (!m_blitProgram) {
             try {
-                const GLuint vs = CompileStage1(GL_VERTEX_SHADER, kBlitVertex, "blit (vertex)");
-                const GLuint fs = CompileStage1(GL_FRAGMENT_SHADER, kBlitFragment, "blit (fragment)");
+                const GLuint vs = CompileStage1(GL_VERTEX_SHADER, Source(kInternalGl1Blit_vs), "blit (vertex)");
+                const GLuint fs = CompileStage1(GL_FRAGMENT_SHADER, Source(kInternalGl1Blit_fs), "blit (fragment)");
                 const GLuint p = RHI_GL_CALL(glCreateProgram);
                 RHI_GL_CALL(glAttachShader, p, vs);
                 RHI_GL_CALL(glAttachShader, p, fs);
@@ -950,9 +939,16 @@ namespace rhi::Gl1 {
                 if (!ok) { RHI_GL_CALL(glDeleteProgram, p); RHI_LOG_ERROR("WebGL1 RHI: the internal blit program failed to link"); return 0; }
                 m_blitProgram = p;
                 m_state.UseProgram(p);
-                m_blitUvLocation = RHI_GL_CALL(glGetUniformLocation, p, "uUv");
-                const GLint srcLoc = RHI_GL_CALL(glGetUniformLocation, p, "uSrc");
-                RHI_GL_CALL(glUniform1i, srcLoc, 0);
+                // Generated names vary, so find the one vec4 by type. The sampler stays on unit 0 (the default).
+                GLint count = 0;
+                RHI_GL_CALL(glGetProgramiv, p, GL_ACTIVE_UNIFORMS, &count);
+                for (GLint i = 0; i < count; ++i) {
+                    char uniform[128] = {};
+                    GLint size = 0;
+                    GLenum type = 0;
+                    RHI_GL_CALL(glGetActiveUniform, p, static_cast<GLuint>(i), GLsizei{sizeof(uniform)}, nullptr, &size, &type, uniform);
+                    if (type == GL_FLOAT_VEC4) m_blitUvLocation = RHI_GL_CALL(glGetUniformLocation, p, uniform);
+                }
             } catch (const std::exception& e) {
                 RHI_LOG_ERROR("{}", e.what());
                 return 0;
@@ -962,7 +958,7 @@ namespace rhi::Gl1 {
         return m_blitProgram;
     }
 
-    // -------------------------------------------------------------------------------------------- deletion, frame
+    // deletion, frame
     void GL1Device::DeleteNow(const BufferRec& r) {
         if (r.buffer) { m_state.ForgetBuffer(r.buffer); RHI_GL_CALL(glDeleteBuffers, 1, &r.buffer); }
         if (r.index16) { m_state.ForgetBuffer(r.index16); RHI_GL_CALL(glDeleteBuffers, 1, &r.index16); }
@@ -1025,7 +1021,7 @@ namespace rhi::Gl1 {
         m_spikes.Begin();
         ++m_frameIndex;
         m_state.BeginFrameCounters();
-#if defined(__EMSCRIPTEN__) && !defined(RHI_GL_FAKE)
+#if defined(__EMSCRIPTEN__)
         if (emscripten_is_webgl_context_lost(emscripten_webgl_get_current_context())) m_contextLost = true;
 #endif
     }

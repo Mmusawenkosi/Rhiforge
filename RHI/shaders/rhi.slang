@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Portability helpers for shaders compiled with rhi-shaderc:  #include "rhi.slang"
+// Portability helpers for shaders compiled with rhi_slangc:  #include "rhi.slang"
 //
 // Both helpers are for sampling something that was RENDERED earlier (shadow maps, reflections,
 // screen-space effects), starting from a position projected in the shader. They assume the matrix
@@ -32,7 +32,7 @@ float rhiDepthFromNdc(float z)
 #endif
 }
 
-// WebGL 1.0 (GLSL ES 1.00, tools/webgl1_shaderc.py defines TARGET_WEBGL1) has no explicit-LOD
+// WebGL 1.0 (GLSL ES 1.00, compile with -D TARGET_WEBGL1) has no explicit-LOD
 // sampling in fragment shaders, no depth texture type and only constant-bound loops.
 #if defined(TARGET_WEBGL1)
 #define RHI_DEPTH_TEXTURE2D Texture2D

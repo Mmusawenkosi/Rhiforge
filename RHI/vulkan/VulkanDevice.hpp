@@ -79,7 +79,7 @@ namespace rhi::Vk {
         void Destroy(ComputePipelineHandle h) override { Retire(m_computePipelines, h); }
         void Destroy(QueryPoolHandle h) override { Retire(m_queryPools, h); }
 
-        // ---- M0: query pools (timestamps + pipeline statistics) -------------------------------------
+        // Query pools (timestamps + pipeline statistics)
         QueryPoolHandle CreateQueryPool(const QueryPoolDesc& desc) override;
         std::vector<uint64_t> ResolveQueryPool(QueryPoolHandle h, uint32_t firstQuery = 0, uint32_t count = 0) override;
         PipelineStats ResolveStats(QueryPoolHandle h) override;
@@ -87,7 +87,7 @@ namespace rhi::Vk {
 
         void WriteBuffer(BufferHandle, uint64_t offset, std::span<const std::byte> data) override;
         void WriteTexture(TextureHandle, std::span<const std::byte> data) override;
-        // Phase 3: one mip level into an already-created texture (streaming); the VRAM budget
+        // One mip level into an already-created texture (streaming); the VRAM budget
         // query; a texture carved from the current frame slot's transient memory pool.
         void WriteTextureMip(TextureHandle, uint32_t mip, std::span<const std::byte> data) override;
         IDevice::MemoryBudget GetMemoryBudget() const override;
@@ -95,19 +95,19 @@ namespace rhi::Vk {
         std::vector<std::byte> ReadBufferSync(BufferHandle buffer, uint64_t offset = 0, uint64_t size = 0) override;
         DeviceStats GetStats() const override;
 
-        // ---- Phase 1.1: persistent pipeline cache ------------------------------------------------------
+        // Persistent pipeline cache
         // Writes the driver's pipeline cache to DeviceConfig::pipelineCachePath (atomic replace). Called
         // automatically from the destructor; call it earlier (after warm-up, on suspend) to survive a crash.
         // Returns false when there is no path, the device is lost, or the write failed.
         bool SavePipelineCache();
 
-        // ---- Phase 4: robustness ----------------------------------------------------------------------
+        // Robustness
         // Set when a submit / present / fence wait returned VK_ERROR_DEVICE_LOST (or the surface
         // is lost beyond recovery). Frames are then skipped (the swapchain's Acquire consults
         // this); the application rebuilds the renderer.
         bool IsDeviceLost() const override { return m_deviceLost; }
         void InjectDeviceLossForTesting() override { MarkDeviceLost("injected for testing"); }
-        // Phase 4: the one entry point that flips the sticky loss flag (real losses AND fault
+        // The one entry point that flips the sticky loss flag (real losses AND fault
         // injection). Logs once per loss. Frames are skipped until the renderer is rebuilt.
         // Public: the swapchain implementation reports real acquire / present losses here too.
         // Defined in the .cpp: the header stays free of the logger include.
@@ -121,29 +121,29 @@ namespace rhi::Vk {
         void BeginFrame() override;
         void Submit(ICommandList& commands) override;
         void SubmitToQueue(ICommandList& commands, QueueType queue) override;
-        // Phase 1: N lists as ONE queue submission in the vector's order (deterministic submit
+        // N lists as ONE queue submission in the vector's order (deterministic submit
         // order). See Device.hpp for the contract.
         bool SubmitBatch(std::vector<ICommandList*>& lists) override;
-        // Phase 1: pipeline compilation on the dedicated worker thread (the ONE thread that
+        // Pipeline compilation on the dedicated worker thread (the ONE thread that
         // touches the pipeline cache beside the main thread's own guarded creation).
         void CreateRenderPipelineAsync(const RenderPipelineDesc& desc, std::function<void(PipelineHandle)> done) override;
         void EndFrame() override { m_inFrame = false; }
         void WaitIdle() override;
-        // Phase 3: frame fences only (swapchain resize without the device-wide idle).
+        // Frame fences only (swapchain resize without the device-wide idle).
         void WaitFramesIdle();
 
         uint32_t FramesInFlight() const override { return kFramesInFlight; }
         uint64_t FrameIndex() const override { return m_frameIndex; }
 
-        // ---- RHI-V2: the device timeline, exposed (base IDevice declarations live in Device.hpp)
+        // The device timeline, exposed (base IDevice declarations live in Device.hpp)
         // The context owns the ONE timeline semaphore; the host advances it once per frame.
         uint64_t TimelineValue() const override { return m_context ? m_context->TimelineValue() : 0; }
         void WaitTimeline(uint64_t value) override { if (m_context) m_context->WaitTimeline(value); }
-        // RHI-V2: buffer device address (Caps::bufferDeviceAddress). 0 for buffers without the
+        // Buffer device address (Caps::bufferDeviceAddress). 0 for buffers without the
         // ShaderDeviceAddress usage or when the feature is off (the caps said so first).
         uint64_t BufferDeviceAddress(BufferHandle buffer) const override;
 
-        // ---- RHI-V3: the render-pass tier -------------------------------------------------------------
+        // The render-pass tier
         struct RenderPassKey {
             VkFormat color[kMaxColorAttachments] = {};
             uint8_t colorLoad[kMaxColorAttachments] = {};  // vk::AttachmentLoadOp as 0/1/2
@@ -197,7 +197,7 @@ namespace rhi::Vk {
         // stencil reference. Without it SetStencilReference keeps the pipeline's static value.
         bool HasExtendedDynamicState() const { return m_hasExtendedDynamicState; }
 
-        // ---- backend-internal API (command list, swapchain, UI backend) ---------------------------------------------
+        // backend-internal API (command list, swapchain, UI backend)
         rhi::VK::VulkanContext& Context() { return *m_context; }
         const rhi::VK::VulkanContext& Context() const { return *m_context; }
 
@@ -215,7 +215,7 @@ namespace rhi::Vk {
         struct TextureRec {
             vk::Image image = nullptr;   // raw: the VMA-owned image below, or a swapchain image
             vk::ImageView view = nullptr; // raw: null when the texture cannot be used as an attachment / sampled
-            // R4 (CSM): per-layer depth views of a D2Array shadow map, built on demand
+            // per-layer depth views of a D2Array shadow map, built on demand
             // (BeginRenderPass baseLayer). vk::raii types have no default ctor, so the map
             // holds unique_ptr owners; both die with the rec.
             std::map<uint32_t, std::unique_ptr<vk::raii::ImageView>> layerViews;
@@ -225,7 +225,7 @@ namespace rhi::Vk {
             TextureDesc desc;      // desc.mipLevels is the ACTUAL count (1 if the format cannot blit)
             vk::Format format = vk::Format::eUndefined;
             vk::ImageAspectFlags aspect = vk::ImageAspectFlagBits::eColor; // barrier aspect (depth | stencil for depth/stencil formats)
-            // Phase 0: per-subresource state (mip x layer) — "track image and buffer state per
+            // per-subresource state (mip x layer) — "track image and buffer state per
             // subresource (mip and layer)". One Usage per subresource, resolved into barrier
             // windows at record/submit time. The legacy single `state` view stays as the whole-
             // image default (Undefined-fill is the same semantic); GetSubresource / SetSubresource
@@ -244,7 +244,7 @@ namespace rhi::Vk {
             std::string entryPoint;
             bool inputsKnown = false;            // vertex stage: inputLocations is trustworthy
             std::vector<uint32_t> inputLocations; // vertex stage: Locations the entry point actually reads
-            // Phase 1: specialization constants. specInfo points into specEntries/specData,
+            // Specialization constants. specInfo points into specEntries/specData,
             // which live as long as this record; pSpecializationInfo is attached at pipeline
             // creation (vk::SpecializationInfo is copied by value into the create info).
             std::vector<vk::SpecializationMapEntry> specEntries;
@@ -254,7 +254,7 @@ namespace rhi::Vk {
         struct BindLayoutRec {
             vk::raii::DescriptorSetLayout layout = nullptr;
             BindLayoutDesc desc;
-            // Phase 2 (bindless): what set allocation + pool selection need to know.
+            // What set allocation + pool selection need to know.
             bool updateAfterBind = false;    // sets of this layout must come from an UPDATE_AFTER_BIND pool
             uint32_t variableBinding = ~0u;  // the variableCount binding's slot (~0u = none)
             uint32_t variableMax = 0;        // its declared maximum
@@ -265,12 +265,13 @@ namespace rhi::Vk {
             vk::DescriptorSet transientSet;        // transient groups: raw, reclaimed by the slot's pool reset
             uint32_t pool = 0;                     // persistent: index into m_descriptorPools (for the accounting)
             bool transient = false;
+            std::vector<TextureHandle> storageTextures; // moved to the general layout around each dispatch
             vk::DescriptorSet Raw() const { return transient ? transientSet : *set; }
         };
         struct PipelineRec { vk::raii::Pipeline pipeline = nullptr; vk::PipelineLayout layout; uint32_t setCount = 0; uint32_t stencilReference = 0; };
         // Compute pipelines reuse the same fields as graphics ones (the bind point differs at bind time).
         struct ComputePipelineRec { vk::raii::Pipeline pipeline = nullptr; vk::PipelineLayout layout; uint32_t setCount = 0; };
-        // M0: one VkQueryPool per RHI pool; timestampValidBits is the graphics queue family's
+        // One VkQueryPool per RHI pool; timestampValidBits is the graphics queue family's
         // counter width (results are masked to it — the upper bits are undefined on some drivers).
         struct QueryPoolRec {
             vk::raii::QueryPool pool = nullptr;
@@ -280,7 +281,7 @@ namespace rhi::Vk {
 
         BufferRec* GetBuffer(BufferHandle h) { return m_buffers.Get(h); }
         TextureRec* GetTexture(TextureHandle h) { return m_textures.Get(h); }
-        // R4 (CSM): a depth view addressing ONE array layer of a D2Array texture (the view the
+        // A depth view addressing ONE array layer of a D2Array texture (the view the
         // pass's depth attachment needs when DepthAttachment::baseLayer > 0). Cached per
         // (texture, layer) in the rec; null when the texture is not layered or the layer is
         // out of range.
@@ -306,7 +307,7 @@ namespace rhi::Vk {
         BindGroupRec* GetBindGroup(BindGroupHandle h) { return m_bindGroups.Get(h); }
         QueryPoolRec* GetQueryPool(QueryPoolHandle h) { return m_queryPools.Get(h); }
 
-        // ---- swapchain sync ---------------------------------------------------------------------------------------
+        // swapchain sync
         struct AcquireState {
             bool pending = false;               // an image was acquired and no submit has waited on its semaphore yet
             bool renderFinishedSignalled = false;
@@ -369,7 +370,7 @@ namespace rhi::Vk {
         void RecycleTransientGroups(uint32_t slot); // frame slot came around: drop its groups, reset its pools
         void LoadPipelineCache();
         vk::raii::DescriptorPool MakeDescriptorPool(bool freeable);
-        vk::raii::DescriptorPool MakeDescriptorPool(bool freeable, bool updateAfterBind); // Phase 2: bindless
+        vk::raii::DescriptorPool MakeDescriptorPool(bool freeable, bool updateAfterBind); // Bindless
         uint64_t HandleGenerationWraps() const; // sum over every pool (diagnostics)
         // Runs `fn`; a vk::DeviceLostError is turned into MarkDeviceLost() instead of unwinding into the
         // renderer. False when the device was already lost (fn not run) or was lost by this call.
@@ -377,9 +378,9 @@ namespace rhi::Vk {
         bool GuardLoss(const char* where, Fn&& fn);
         void UploadTextureLevel0(TextureRec& rec, std::span<const std::byte> data);
 
-        // ---- Phase 0: the persistent, fence-tracked staging ring + batched upload submits --------------------
+        // The persistent, fence-tracked staging ring + batched upload submits
         // StagingRing (below) owns 1 MiB host-mapped blocks carved per upload. The upload batch is
-        // the "one submit per frame" the plan asks for: every StageWrite/carved copy is recorded
+        // the "one submit per frame" we want: every StageWrite/carved copy is recorded
         // into ONE command buffer, submitted at the NEXT BeginFrame (or when the batch fills),
         // never vkQueueWaitIdle'd per upload. Fences retire ring space after frames-in-flight.
         struct UploadBatch {
@@ -403,12 +404,12 @@ namespace rhi::Vk {
         // one-shot submit. Kept ONLY for teardown & WaitIdle; the upload paths never call it.
         void BlockingOneShot(const std::function<void(const vk::raii::CommandBuffer&)>& record);
 
-        // R1 async compute: semaphores the compute queue signals and the next graphics submit
+        // Async compute: semaphores the compute queue signals and the next graphics submit
         // waits on. The raiii pool owns them; free/pending hold borrowed handles only.
         std::vector<vk::raii::Semaphore> m_computeDonePool;
         std::vector<vk::Semaphore> m_computeDoneFree;
         std::vector<vk::Semaphore> m_computeDonePending;
-        // Phase 5/Phase 0: a persistent staging ring for the GpuOnly upload path — one set of
+        // A persistent staging ring for the GpuOnly upload path — one set of
         // host-mapped VMA blocks, carved per write, retired by FRAME FENCES (never waitIdle).
         // The "fresh block when the ring is out of space" fallback of the old Phase-5 sketch
         // stays: a burst bigger than the ring still never blocks the caller.
@@ -436,7 +437,7 @@ namespace rhi::Vk {
         };
         StagingRing m_staging;
         // The open upload batch (one command buffer + its staging range), plus the retired ones
-        // awaiting their frame fence. Phase 0: this replaces the per-upload waitIdle submit.
+        // awaiting their frame fence. This replaces the per-upload waitIdle submit.
         UploadBatch m_uploadBatch;
         // Cross-queue handoff (see FlushUploadBatch): when a batch rode the DEDICATED transfer
         // queue, the next frame submit waits this timeline value (0 = nothing pending) so the
@@ -454,14 +455,14 @@ namespace rhi::Vk {
             vk::raii::CommandBuffer cb = nullptr;
         };
         std::deque<RetiredBatch> m_retiredUploads;
-        // Phase 1: resource creation may run on WORKER threads (the JobSystem hands out
+        // Resource creation may run on WORKER threads (the JobSystem hands out
         // CreateBuffer/CreateTexture with initial data). VMA, vk object creation and the
         // handle pools are thread-safe; the upload BATCH is not — StageWrite carves ring space
         // and records into the shared batch command buffer, so those three operations serialize
         // on this mutex. Recording COMMANDS (VulkanCommandList) stays per-thread via pools.
         std::mutex m_uploadMutex;
 
-        // ---- Phase 1: the async compile worker ------------------------------------------------
+        // The async compile worker
         // vkCreateGraphicsPipelines is thread-safe; the PIPELINE CACHE is host-external-sync, so
         // exactly ONE worker thread (plus the mutex-guarded main-thread creations) touches it.
         struct AsyncPipelineJob {
@@ -480,13 +481,13 @@ namespace rhi::Vk {
         // CreateComputePipeline and the async worker's.
         std::mutex m_pipelineCacheMutex;
 
-        // Phase 2 (bindless): sets whose layout has update-after-bind bindings come from THIS
+        // Sets whose layout has update-after-bind bindings come from THIS
         // pool (the flag is per-pool; such sets cannot be freed individually, which matches the
         // tables' lifetime: created once, rewritten every frame, live until the device dies).
         std::optional<vk::raii::DescriptorPool> m_bindlessPool; // created on the first bindless set
         vk::DescriptorSet AllocateBindlessSet(vk::DescriptorSetLayout layout, BindGroupRec& rec,
                                               const BindLayoutRec& layoutRec, uint32_t variableEntries);
-        // Phase 3 (transient aliasing): one bump-allocated VMA pool per frame slot. Every
+        // One bump-allocated VMA pool per frame slot. Every
         // CreateTransientTexture of a frame is carved from its slot's pool (LINEAR algorithm =
         // in-order sub-allocation); when the slot's fence is waited on, the textures die and the
         // pool resets in one call — the same memory serves the next cycle (aliasing by reuse).
@@ -500,11 +501,11 @@ namespace rhi::Vk {
         // handle index -> {handle, slot}: transient textures die with their slot's fence
         std::unordered_map<uint32_t, std::pair<TextureHandle, uint32_t>> m_transientTextures;
 
-        // ---- Phase 1: async compute through the TIMELINE semaphore ----------------------------
+        // Async compute through the TIMELINE semaphore
         // The compute submit signals the device timeline at a unique value; the next graphics
         // submit waits those pending values via SubmitInfo2 (all-commands stage). The frame
         // value the frame submit signals is ReleaseTimeline()'s, so the host can join a frame
-        // with VulkanContext::WaitTimeline(frameValue). Without the timeline feature the R1
+        // with VulkanContext::WaitTimeline(frameValue). Without the timeline feature the
         // binary-semaphore path stays (m_computeDone* below).
         uint64_t m_computeTimelineCounter = 0;
         std::vector<uint64_t> m_computeTimelinePending;
@@ -512,18 +513,18 @@ namespace rhi::Vk {
 
         NativeWindow* m_window = nullptr; // null when the device was created headless
         bool m_inFrame = false;
-        bool m_deviceLost = false;     // Phase 4: sticky, only a renderer rebuild clears it
+        bool m_deviceLost = false;     // Sticky, only a renderer rebuild clears it
         uint64_t m_frameIndex = 0;
         uint32_t m_imageCount = 0;
         DeviceCaps m_caps;
         vk::Format m_depthFormat = vk::Format::eD32Sfloat;
         AcquireState m_acquire;
-        uint32_t m_timestampValidBits = 0; // M0: the graphics queue family's timestamp counter width
+        uint32_t m_timestampValidBits = 0; // The graphics queue family's timestamp counter width
 
         // Declaration order == creation order; members are destroyed in reverse: deferred queue and resources first,
         // then pools / sync objects, the context (device, instance) last.
         std::unique_ptr<rhi::VK::VulkanContext> m_context;
-        // RHI-V3: the render-pass tier's caches. Declared AFTER the context (reverse member
+        // The render-pass tier's caches. Declared AFTER the context (reverse member
         // destruction frees them before ~unique_ptr<VulkanContext> destroys the device they
         // allocate from).
         std::unordered_map<RenderPassKey, vk::raii::RenderPass, RenderPassKeyHash> m_renderPasses;
@@ -534,12 +535,12 @@ namespace rhi::Vk {
         std::vector<vk::raii::Semaphore> m_acquireSemaphores; // per frame slot
         std::vector<vk::raii::Semaphore> m_renderFinished;    // per swapchain image
         std::vector<vk::raii::Fence> m_frameFences;           // per frame slot
-        // Phase 1.1: created right after the device, saved + destroyed before it. Pipelines are created
+        // Created right after the device, saved + destroyed before it. Pipelines are created
         // through it, so a warm file makes the first launch's pipeline creation near-free.
         vk::raii::PipelineCache m_pipelineCache = nullptr;
         std::string m_pipelineCachePath;
         uint64_t m_loggedHandleWraps = 0; // last wrap count that was reported to the log
-        // Phase 1.3: persistent bind groups draw from a pool chain that grows AND shrinks (the book
+        // Persistent bind groups draw from a pool chain that grows AND shrinks (the book
         // decides); transient ones from one resettable pool set per frame slot.
         std::vector<vk::raii::DescriptorPool> m_descriptorPools; // holes (destroyed pools) are null
         DescriptorPoolBook m_descriptorBook{kSetsPerPool, 1};
@@ -551,7 +552,7 @@ namespace rhi::Vk {
         TransientSlot m_transient[kFramesInFlight];
         std::vector<vk::raii::CommandBuffer> m_inflight[kFramesInFlight]; // submitted frame buffers, freed once their slot's fence is waited on
 
-        // Phase 5: per-frame barrier counters (mutable: GetStats is const, the command list is not)
+        // per-frame barrier counters (mutable: GetStats is const, the command list is not)
         mutable uint32_t m_barriersEmitted = 0;
         mutable uint32_t m_barriersSkipped = 0;
 

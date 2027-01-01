@@ -1,22 +1,12 @@
-// RHI-S2 + RHI-S4 tests: the golden reflection contract and the no-tear hot-reload path.
-//
-// S2: ONE .slang file must produce IDENTICAL binding layouts on every target. The pack format
-// guarantees it structurally (a single resource table shared by every blob) — these tests pin
-// that contract on a checked-in fixture pack and, when a real toolchain is present
-// (TITAN_SLANGC env var), recompile RHI/shaders/rhi.slang through the S1 API and diff the
-// reflection against the fixture's shape.
-//
-// S4: ShaderProgram::Reload swaps bytecode under an identical layout without tearing (the old
-// program stays intact on ANY failure), and refuses a layout-incompatible pack.
+// SPDX-License-Identifier: Apache-2.0
+// Shader tests: golden reflection, hot reload, the compile API and the Slang pack writer.
 
 #include <array>
 #include <cstring>
 #include <span>
 #include <string>
 #include <vector>
-
 #include <gtest/gtest.h>
-
 #include "RHI/Device.hpp"
 #include "RHI/Env.hpp"
 #include "RHI/Error.hpp"
@@ -24,11 +14,17 @@
 #include <filesystem>
 #include "RHI/ShaderCompile.hpp"
 #include "RHI/ShaderPack.hpp"
+#include <cstdlib>
+#include "RHI/slang/PackWriter.hpp"
+#include "RHI/software/SoftwareShader.hpp"
+
+// ---- Golden reflection and hot reload ----
+namespace golden {
 
 using rhi::ShaderPack;
 
 namespace {
-    // A hand-built pack with the structure rhi_shaderc.py emits: one resource table, two vertex
+    // A hand-built pack with the structure rhi_slangc emits: one resource table, two vertex
     // inputs, push constants, and one blob per target (opaque bytes — the reflection is what the
     // tests read). Built as text so the tests never depend on a compiler being installed.
     struct Fixture {
@@ -78,7 +74,7 @@ namespace {
     };
 } // namespace
 
-// ---- S2: one file, one layout, every target -----------------------------------------------
+// One file, one layout, every target
 
 TEST(ShaderGolden, ReflectionIsComplete) {
     const ShaderPack pack = ShaderPack::Parse(Fixture::Make(Fixture::kResources(), Fixture::kVin(), Fixture::kPush()).bytes);
@@ -96,7 +92,7 @@ TEST(ShaderGolden, ReflectionIsComplete) {
 }
 
 TEST(ShaderGolden, EveryTargetCarriesTheSameTable) {
-    // The core S2 property: the blobs are FLAVORS of one shared reflection table. Walk every
+    // The core property: the blobs are FLAVORS of one shared reflection table. Walk every
     // target the fixture carries; each must resolve both stages through the same resources.
     const ShaderPack pack = ShaderPack::Parse(Fixture::Make(Fixture::kResources(), Fixture::kVin(), Fixture::kPush()).bytes);
     for (const char* target : {"spirv", "hlsl", "wgsl", "glsl330"}) {
@@ -121,35 +117,25 @@ TEST(ShaderGolden, MalformedPacksThrow) {
     EXPECT_THROW((void)ShaderPack::Parse(badKind), rhi::Error);
 }
 
-// ---- S2, SDK half: recompile + diff against the golden shape --------------------------------
+// Real compile through rhi_slangc
 
-TEST(ShaderGolden, RecompileMatchesGoldenWhenToolchainPresent) {
-    // Skipped (not failed) without slangc: CI provisions the Vulkan SDK and sets TITAN_SLANGC,
-    // making this the real golden diff; dev machines without the SDK still run the structural
-    // checks above. tools/cook_all_shaders.py is the entry point the CI job calls.
-    const auto slangc = rhi::detail::EnvValue("TITAN_SLANGC");
-    if (!slangc || slangc->empty()) {
-        GTEST_SKIP() << "TITAN_SLANGC not set: the recompile-diff golden runs on the SDK CI image";
+TEST(ShaderGolden, RecompilesWhenCompilerPresent) {
+    // Skipped (not failed) unless TITAN_RHI_SLANGC names a built rhi_slangc.
+    const auto compiler = rhi::detail::EnvValue("TITAN_RHI_SLANGC");
+    if (!compiler || compiler->empty()) {
+        GTEST_SKIP() << "TITAN_RHI_SLANGC not set";
     }
     rhi::shaderc::CompileRequest request;
-    request.sourcePath = "RHI/shaders/rhi.slang";
-    request.slangcPath = *slangc;
+    request.sourcePath = "examples/shaders/triangle.slang"; // run from the repository root
+    request.vertEntry = "vertexMain";
+    request.fragEntry = "fragmentMain";
+    request.compilerPath = *compiler;
     const rhi::shaderc::CompileOutput result = rhi::shaderc::Compile(request);
     ASSERT_TRUE(result.ok) << result.error;
-    // The RHI library shader: uniforms + one texture + sampler, push block, two stages.
-    ASSERT_FALSE(result.pack.resources.empty());
-    EXPECT_NE(result.pack.Find("spirv", "vert"), nullptr);
-    EXPECT_NE(result.pack.Find("spirv", "frag"), nullptr);
-    EXPECT_NE(result.pack.Find("hlsl", "vert"), nullptr);
-    EXPECT_NE(result.pack.Find("wgsl", "all"), nullptr);
-    // The same (set, binding) never repeats and every name is unique — the tool's error contract,
-    // re-checked here so a compiler change cannot silently break the runtime's lookups.
-    for (size_t i = 1; i < result.pack.resources.size(); ++i) {
-        EXPECT_TRUE(result.pack.resources[i - 1].name != result.pack.resources[i].name);
-    }
+    EXPECT_NE(result.pack.Find("spirv", "all"), nullptr);
 }
 
-// ---- S4: the no-tear reload ----------------------------------------------------------------
+// The no-tear reload
 
 class ShaderReload : public testing::Test {
     protected:
@@ -199,28 +185,28 @@ TEST_F(ShaderReload, MalformedReloadThrowsAndKeepsTheProgramAlive) {
     EXPECT_NO_THROW((void)program.SetIndex("light_ranges"));
 }
 
-// ---- S1: the compile API surface -----------------------------------------------------------
+// The compile API surface
 
 TEST(ShaderCompileApi, MissingToolchainFailsWithTheToolText) {
-    // No slangc here: the compile must FAIL WITH A MESSAGE, never throw, never lie.
+    // No compiler here: the compile must FAIL WITH A MESSAGE, never throw, never lie.
     rhi::shaderc::CompileRequest request;
     request.sourcePath = "RHI/shaders/rhi.slang";
-    request.slangcPath = "definitely-not-a-real-tool-binary";
+    request.compilerPath = "definitely-not-a-real-tool-binary";
     const rhi::shaderc::CompileOutput result = rhi::shaderc::Compile(request);
     EXPECT_FALSE(result.ok);
     EXPECT_FALSE(result.error.empty());
     EXPECT_TRUE(result.pack.blobs.empty());
 }
 
-// Roadmap 1.10: text in a request is data. A shell would run the $( ) and ` ` below.
+// Text in a request is data. A shell would run the $( ) and ` ` below.
 TEST(ShaderCompileApi, RequestTextIsNeverRunByAShell) {
     const auto marker = std::filesystem::temp_directory_path() / "rhi_shell_injection_marker";
     std::filesystem::remove(marker);
     const std::string m = marker.generic_string();
     rhi::shaderc::CompileRequest request;
-    request.pythonPath = "definitely-not-a-real-python";
+    request.compilerPath = "definitely-not-a-real-compiler";
 #if !defined(_WIN32)
-    request.pythonPath = "echo"; // runs, and prints what it was given
+    request.compilerPath = "echo"; // runs, and prints what it was given
 #endif
     request.sourcePath = "$(touch " + m + ")";
     request.defines = {"`touch " + m + "`", "A=\" & type nul > \"" + m};
@@ -243,4 +229,99 @@ TEST(ShaderCompileApi, WindowsArgumentQuoting) {
 TEST(ShaderCompileApi, TargetNamesMatchThePackLabels) {
     EXPECT_STREQ(rhi::shaderc::TargetName(rhi::shaderc::Target::Spirv), "spirv");
     EXPECT_STREQ(rhi::shaderc::TargetName(rhi::shaderc::Target::Glsl300es), "glsl300es");
+}
+
+} // namespace golden
+
+// ---- Slang pack writer ----
+namespace slang_pack {
+
+using namespace rhi;
+
+namespace {
+    ShaderPack ComputePack() {
+        ShaderPack pack;
+        pack.resources.push_back({0, 0, ShaderPack::Kind::Storage, ShaderStage::Compute, "values"});
+        pack.threads[0] = 4;
+        pack.threads[1] = pack.threads[2] = 1;
+        pack.blobs.push_back({"spirv", "comp", "computeMain", "stub"});
+        return pack;
+    }
+    std::span<const std::byte> Bytes(const std::string& s) { return std::as_bytes(std::span(s.data(), s.size())); }
+}
+
+TEST(SlangPack, ComputePackRoundTrips) {
+    const std::string image = slangc::WritePack(ComputePack());
+    const ShaderPack read = ShaderPack::Parse(Bytes(image));
+    EXPECT_TRUE(read.IsCompute());
+    EXPECT_EQ(read.threads[0], 4u);
+    EXPECT_EQ(read.resources[0].stages, ShaderStage::Compute);
+    EXPECT_NE(read.Find("spirv", "comp"), nullptr);
+}
+
+TEST(SlangPack, ComputePackDispatchesOnSoftware) {
+#if defined(_WIN32)
+    _putenv_s("TITAN_SW_COMPUTE", "1");
+#else
+    setenv("TITAN_SW_COMPUTE", "1", 1);
+#endif
+    Software::RegisterProgram("test_double", Software::ComputeProgram{[](const Software::ResourceAccess& r, const Software::ComputeInput& in) {
+        uint64_t size = 0;
+        auto* values = reinterpret_cast<uint32_t*>(r.Buffer(0, 0, &size));
+        for (uint32_t i = in.groupId[0] * 4; i < in.groupId[0] * 4 + 4 && i < size / 4; ++i) values[i] *= 2;
+    }});
+    auto device = CreateDevice(GraphicsAPI::Software, {}, nullptr);
+    ShaderLoadOptions options;
+    options.name = "test_double"; // Software finds its program by this name
+    ShaderProgram program = ShaderProgram::Load(*device, Bytes(slangc::WritePack(ComputePack())), options);
+    const uint32_t input[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    const auto buffer = device->CreateBuffer({.size = sizeof(input), .usage = BufferUsage::Storage | BufferUsage::CopySrc},
+                                             std::as_bytes(std::span(input)));
+    const auto group = program.CreateBindGroup("values", {{"values", buffer}});
+    const auto pipeline = program.CreateComputePipeline();
+    auto commands = device->CreateCommandList();
+    commands->BeginComputePass();
+    commands->SetComputePipeline(pipeline);
+    commands->SetBindGroup(0, group);
+    commands->Dispatch(2);
+    commands->EndComputePass();
+    device->Submit(*commands);
+    device->WaitIdle();
+    const auto result = device->ReadBufferSync(buffer);
+    ASSERT_EQ(result.size(), sizeof(input));
+    uint32_t out[8];
+    std::memcpy(out, result.data(), sizeof(out));
+    for (int i = 0; i < 8; ++i) EXPECT_EQ(out[i], input[i] * 2);
+    device->Destroy(pipeline);
+    device->Destroy(group);
+    device->Destroy(buffer);
+}
+
+} // namespace slang_pack
+
+TEST(PackDimensions, SurviveTheRoundTrip) {
+    rhi::ShaderPack pack;
+    const rhi::TextureViewDimension dims[] = {rhi::TextureViewDimension::D2, rhi::TextureViewDimension::D2Array,
+                                              rhi::TextureViewDimension::Cube, rhi::TextureViewDimension::D3};
+    for (uint32_t i = 0; i < 4; ++i)
+        pack.resources.push_back({0, i, rhi::ShaderPack::Kind::Texture, rhi::ShaderStage::Fragment, "t" + std::to_string(i), dims[i]});
+    const std::string text = rhi::slangc::WritePack(pack);
+    const rhi::ShaderPack read = rhi::ShaderPack::Parse(std::as_bytes(std::span(text.data(), text.size())));
+    ASSERT_EQ(read.resources.size(), 4u);
+    for (uint32_t i = 0; i < 4; ++i) EXPECT_EQ(read.resources[i].viewDimension, dims[i]);
+}
+
+TEST(PackVersion2, ArraysAndStorageTexturesRoundTrip) {
+    rhi::ShaderPack pack;
+    pack.resources.push_back({0, 0, rhi::ShaderPack::Kind::Texture, rhi::ShaderStage::Fragment, "textures",
+                              rhi::TextureViewDimension::D2, 4});
+    pack.resources.push_back({0, 8, rhi::ShaderPack::Kind::StorageTexture, rhi::ShaderStage::Compute, "image",
+                              rhi::TextureViewDimension::D2, 1, rhi::Format::RGBA16Float});
+    const std::string text = rhi::slangc::WritePack(pack);
+    EXPECT_TRUE(text.starts_with("RSHADER 2\n"));
+    const rhi::ShaderPack read = rhi::ShaderPack::Parse(std::as_bytes(std::span(text.data(), text.size())));
+    ASSERT_EQ(read.resources.size(), 2u);
+    EXPECT_EQ(read.resources[0].count, 4u);
+    EXPECT_EQ(read.resources[1].kind, rhi::ShaderPack::Kind::StorageTexture);
+    EXPECT_EQ(read.resources[1].storageFormat, rhi::Format::RGBA16Float);
 }

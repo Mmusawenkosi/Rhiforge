@@ -53,3 +53,20 @@ endfunction()
 function(rhiforge_slang_wgsl target symbol source entry stage)
     rhiforge_slang_text(${target} ${symbol} "${source}" ${entry} ${stage} wgsl)
 endfunction()
+
+# rhiforge_slang_essl1(<target> <symbol> <file.slang> <entry> <stage> [spirv-cross flags...]):
+# one entry point as a GLSL ES 1.00 string, through SPIR-V.
+function(rhiforge_slang_essl1 target symbol source entry stage)
+    set(dir "${CMAKE_CURRENT_BINARY_DIR}/slang/${target}")
+    set(name "${symbol}_${entry}")
+    add_custom_command(OUTPUT "${dir}/${name}.hpp"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${dir}"
+        COMMAND "${RHI_SLANGC_EXE}" "${source}" -target spirv -entry ${entry} -stage ${stage} -o "${dir}/${name}.spv"
+        COMMAND "${RHI_SPIRV_CROSS_EXE}" "${dir}/${name}.spv" --es --version 100 ${ARGN} --output "${dir}/${name}.glsl"
+        COMMAND ${CMAKE_COMMAND} "-DINPUT=${dir}/${name}.glsl" "-DOUTPUT=${dir}/${name}.hpp" "-DSYMBOL=${name}"
+                -DTEXT=1 -P "${_rhiforge_embed}"
+        DEPENDS "${source}" "${_rhiforge_embed}"
+        VERBATIM)
+    target_sources(${target} PRIVATE "${dir}/${name}.hpp")
+    target_include_directories(${target} PRIVATE "${dir}")
+endfunction()

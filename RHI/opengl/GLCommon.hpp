@@ -5,23 +5,11 @@
 // Built for desktop GL 3.3 core (glad in external/glad), Android GLES 3.x (system
 // libGLESv3) and the browser's WebGL2 (Emscripten's GLES3-on-WebGL2 library), exactly
 // desktop: glad, the same RHI_GLES switch the engine has always used.
-//
-// RHI_GL_FAKE (a test build): the header named by RHI_GL_FAKE_HEADER - a recording
-// fake of the GL C API that lives with the TESTS, not in the library - provides the tokens and
-// function declarations instead, and RHI_GL_CALL(fn, ...) routes to its ::FakeGl namespace.
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
 
-#ifdef RHI_GL_FAKE
-    #ifndef RHI_GL_FAKE_HEADER
-        #error "RHI_GL_FAKE needs RHI_GL_FAKE_HEADER (the fake GL header, as a quoted path) from the test target"
-    #endif
-    #include RHI_GL_FAKE_HEADER
-    #define RHI_GL_CALL(fn, ...) ::FakeGl::fn(__VA_ARGS__)
-    #define RHI_GL_CLEAR_DEPTH(d) ::FakeGl::glClearDepth(d)
-#else
     #if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
         #define RHI_GLES 1
         #include <GLES3/gl3.h>
@@ -61,7 +49,7 @@
         #ifndef GL_SHADER_STORAGE_BLOCK
             #define GL_SHADER_STORAGE_BLOCK 0x92E0
         #endif
-        // R1: block-compressed internal formats. GLES 3.0's headers predate the ASTC / BPTC
+        // block-compressed internal formats. GLES 3.0's headers predate the ASTC / BPTC
         // tokens (gl2ext.h carries S3TC only via vendor extensions); the values are spec-stable,
         // and every use is gated on the caps flags the backend fills from the extension strings.
         #ifndef GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
@@ -111,7 +99,7 @@
         #ifndef GL_COMMAND_BARRIER_BIT
             #define GL_COMMAND_BARRIER_BIT 0x0040
         #endif
-        // R1: block-compressed internal formats (glad generated without the compression
+        // block-compressed internal formats (glad generated without the compression
         // extensions does not declare them; spec values, gated by the caps flags).
         #ifndef GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
             #define GL_COMPRESSED_RGBA_S3TC_DXT1_EXT 0x83F1
@@ -142,7 +130,6 @@
         #endif
     #endif
     #define RHI_GL_CALL(fn, ...) fn(__VA_ARGS__)
-#endif
 
 #include "RHI/NativeWindow.hpp"
 
@@ -162,14 +149,14 @@ namespace rhi::Gl {
     using Fn_MemoryBarrier        = void (*)(GLbitfield barriers);
     using Fn_GetProgramResourceIndex = GLuint (*)(GLuint program, GLenum programInterface, const char* name);
     using Fn_ShaderStorageBlockBinding = void (*)(GLuint program, GLuint storageBlockIndex, GLuint storageBlockBinding);
-    // Phase 6: KHR_debug (desktop GL 4.3 core, GLES 3.2, WebGL2 through the extension) — debug
+    // KHR_debug (desktop GL 4.3 core, GLES 3.2, WebGL2 through the extension) — debug
     // groups in the command stream and object labels for RenderDoc / apitrace captures.
     using Fn_PushDebugGroup       = void (*)(GLenum source, GLuint id, GLsizei length, const char* message);
     using Fn_PopDebugGroup        = void (*)();
     using Fn_ObjectLabel          = void (*)(GLenum identifier, GLuint name, GLsizei length, const char* label);
-    // Phase 4: context-loss polling (ARB_robustness on desktop, core in GLES 3.x).
+    // context-loss polling (ARB_robustness on desktop, core in GLES 3.x).
     using Fn_GetGraphicsResetStatus = GLenum (*)();
-    // M0: query objects (GL 3.3 core / ES 3.0 — glQueryCounter with GL_TIMESTAMP is the exact
+    // Query objects (GL 3.3 core / ES 3.0 — glQueryCounter with GL_TIMESTAMP is the exact
     // point-write WriteTimestamp means; the loader keeps the option of a driver hiding them open,
     // as it does for every entry point above the baseline).
     using Fn_GenQueries            = void (*)(GLsizei n, GLuint* ids);
@@ -180,7 +167,7 @@ namespace rhi::Gl {
     // args buffers an indirect draw consumes).
     constexpr GLbitfield kComputeBarrierBits = GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT;
 
-    // M0 push constants: the RESERVED uniform-block binding point the emulated TitanPush block
+    // Push constants: the RESERVED uniform-block binding point the emulated TitanPush block
     // binds at (GL 3.3 guarantees 36 UBO binding points; the user layouts' blocks take 0..N-1 and
     // the state cache tracks 0..15, so 15 is inside both and far above any real layout's count).
     constexpr GLuint kPushBindingGL = 15;

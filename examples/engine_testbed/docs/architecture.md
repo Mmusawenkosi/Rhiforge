@@ -21,6 +21,6 @@ them to the SDL window surface. Headless and Null runs render into their own tex
 **Threading:** one application thread; the rasterizer uses its own workers.
 
 **Shaders:** C++ programs for Software; for GPU backends, the hand-written sources of
-`win32_triangle` (not Slang yet, plan phase 3).
+`win32_triangle` (not Slang yet).
 
 **Not written:** `instancing`, `textures`, `depth_shadow`, `compute`, `streaming`, `targets`, and `--seed`.

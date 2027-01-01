@@ -110,7 +110,7 @@ namespace rhi::Dx11 {
         }
     }
 
-    // ---- DeviceImpl helpers ----------------------------------------------------------------------
+    // DeviceImpl helpers
     void DeviceImpl::SetName(ID3D11DeviceChild* object, const char* name) {
         if (object && name && name[0]) object->SetPrivateData(kDebugObjectName, static_cast<UINT>(strlen(name)), name);
     }
@@ -151,7 +151,7 @@ namespace rhi::Dx11 {
         }
     }
 
-    // ---- construction ----------------------------------------------------------------------------
+    // construction
     D3D11Device::D3D11Device(const DeviceConfig& config, NativeWindow* window) : m_impl(std::make_unique<DeviceImpl>()) {
         (void)window; // matters only for the swapchain (created later)
         DeviceImpl& impl = *m_impl;
@@ -246,12 +246,12 @@ namespace rhi::Dx11 {
 
         const bool fl11 = impl.featureLevel >= D3D_FEATURE_LEVEL_11_0;
 
-        // ---- driver options of the 11.1 runtime ---------------------------------------------------
+        // driver options of the 11.1 runtime
         D3D11_FEATURE_DATA_D3D11_OPTIONS options{};
         const bool haveOptions = impl.ctx1 && SUCCEEDED(impl.device->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS, &options, sizeof(options)));
         impl.cbDirect = haveOptions && options.ConstantBufferOffsetting && options.ConstantBufferPartialUpdate && !forceCbCopy;
 
-        // ---- caps -----------------------------------------------------------------------------------
+        // caps
         m_caps = DeviceCaps{};
         m_caps.api = GraphicsAPI::D3D11;
         m_caps.clipDepthZeroToOne = true;   // D3D depth range is 0..1
@@ -279,7 +279,7 @@ namespace rhi::Dx11 {
         m_caps.timelineSemaphore = false;
         m_caps.bindless = false;            // no descriptor indexing in SM5.0
         m_caps.pipelineStatistics = false;
-        m_caps.asyncReadback = false;
+        m_caps.asyncReadback = true; // IDevice fallback: blocking, delivered at once
         {
             ComPtr<IDXGIAdapter3> adapter3; // QueryVideoMemoryInfo (Windows 10+)
             m_caps.memoryBudget = SUCCEEDED(impl.adapter.As(&adapter3));
@@ -304,7 +304,7 @@ namespace rhi::Dx11 {
             m_caps.storageTextures = allStores;
         }
 
-        // ---- GPU timestamps: calibrate the tick frequency once with one disjoint bracket -----------
+        // GPU timestamps: calibrate the tick frequency once with one disjoint bracket
         {
             D3D11_QUERY_DESC qd{};
             qd.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
@@ -332,7 +332,7 @@ namespace rhi::Dx11 {
             impl.device->CreateQuery(&ev, &impl.idleQuery);
         }
 
-        // ---- identity, shader cache -----------------------------------------------------------------
+        // identity, shader cache
         DXGI_ADAPTER_DESC1 adapterDesc{};
         impl.adapter->GetDesc1(&adapterDesc);
         LARGE_INTEGER driverVersion{};
@@ -345,7 +345,7 @@ namespace rhi::Dx11 {
             impl.cache.Load(impl.cachePath, impl.cacheIdentity);
         }
 
-        // ---- the F1 report ---------------------------------------------------------------------------
+        // the F1 report
         impl.gpuInfo.api = GraphicsAPI::D3D11;
         impl.gpuInfo.deviceName = Narrow(adapterDesc.Description);
         impl.gpuInfo.vendor = VendorName(adapterDesc.VendorId);
@@ -460,7 +460,7 @@ namespace rhi::Dx11 {
         }
     }
 
-    // ---- frame loop ------------------------------------------------------------------------------
+    // frame loop
     // D3D11 has no fences: the driver's own frame queue paces Present. BeginFrame / EndFrame bracket the
     // GPU timestamps (one TIMESTAMP_DISJOINT per frame) and poll for removal.
     void D3D11Device::BeginFrame() {
@@ -536,7 +536,7 @@ namespace rhi::Dx11 {
         return std::make_unique<D3D11Swapchain>(*this, window, desc);
     }
 
-    // ---- writes / readback -----------------------------------------------------------------------
+    // writes / readback
     // Every write runs on the immediate context in command order, so it lands after the work already
     // submitted and before work submitted later - the GpuOnly queue-ordered contract - and is visible
     // to every command of a list submitted afterwards, including ones recorded before the write.
@@ -595,7 +595,7 @@ namespace rhi::Dx11 {
         return out;
     }
 
-    // ---- misc ------------------------------------------------------------------------------------
+    // misc
     DeviceStats D3D11Device::GetStats() const {
         DeviceImpl& impl = *m_impl;
         DeviceStats stats;
@@ -633,7 +633,7 @@ namespace rhi::Dx11 {
         return out;
     }
 
-    // ---- timestamp query pools ---------------------------------------------------------------------
+    // timestamp query pools
     QueryPoolHandle D3D11Device::CreateQueryPool(const QueryPoolDesc& desc) {
         if (desc.capacity == 0 || desc.kind != QueryKind::Timestamps || !m_caps.timestampQueries) return {}; // statistics pools: Vulkan only
         std::lock_guard lock(m_impl->ctxMutex);

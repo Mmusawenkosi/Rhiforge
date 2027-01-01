@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// D3D12: pure RHI → D3D12 conversion tables (Phase 4). The numeric constants are the STABLE
+// D3D12: pure RHI → D3D12 conversion tables. The numeric constants are the STABLE
 // ABI values of d3d12.h / dxgi (they have never changed since D3D12's release), spelled out
-// here so the tables stay pure and OS-INDEPENDENT: D3D12ConvertTests compiles and runs them on
-// every OS (the FakeGL / FakeWebGPU pattern). The backend itself (D3D12Device.cpp) includes the
+// here so the tables stay pure and OS-INDEPENDENT: D3D12Tests compiles and runs them on
+// every OS. The backend itself (D3D12Device.cpp) includes the
 // real d3d12.h / dxgi1_6.h from the Windows SDK and casts through these values; a static_assert
 // in D3D12Device.cpp pins every constant against the SDK header so a drift would fail the build.
 
@@ -15,7 +15,7 @@
 #include "RHI/Types.hpp"
 
 namespace rhi {
-    // ---- the stable DXGI / D3D12 ABI numbers (see the static_asserts in D3D12Device.cpp) -------
+    // the stable DXGI / D3D12 ABI numbers (see the static_asserts in D3D12Device.cpp)
     namespace D3D12Abi {
         // DXGI_FORMAT
         inline constexpr uint32_t kFormatUnknown = 0;
@@ -102,7 +102,7 @@ namespace rhi {
     }
 
     // DX12 has no sRGB-encoded UNORM view in this regime: IsSrgbEncoded() is false (as-is), so
-    // a shared sRGB texture's round trip lands on its UNORM twin — pinned by D3D12ConvertTests.
+    // a shared sRGB texture's round trip lands on its UNORM twin — pinned by D3D12Tests.
     constexpr uint32_t kDxgiFormatRGBA8Unorm = D3D12Abi::kFormatRGBA8Unorm;
     constexpr uint32_t kDxgiFormatB8G8R8A8Unorm = D3D12Abi::kFormatB8G8R8A8Unorm;
 

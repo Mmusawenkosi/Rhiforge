@@ -24,9 +24,7 @@ namespace rhi {
         }
     }
 
-    // =========================================================================================
     //  command list
-    // =========================================================================================
     class ValidationCommandList final : public ICommandList {
         public:
         ValidationCommandList(ValidationDevice& device, std::unique_ptr<ICommandList> inner) : m_dev(device), m_inner(std::move(inner)) {}
@@ -61,7 +59,7 @@ namespace rhi {
             }
             if (d.colorCount == 0 && !d.depth.target) Bad(w + "no attachments");
 
-            // Phase 3: a transient texture lives for the frame slot that created it - using one
+            // A transient texture lives for the frame slot that created it - using one
             // as an attachment of a LATER frame would read recycled memory.
             const auto checkTransient = [&](TextureHandle t) {
                 const auto it = m_dev.m_transientTextures.find(t.value);
@@ -85,7 +83,7 @@ namespace rhi {
                 if (IsDepthFormat(t->desc.format)) Bad(w + "colour attachment " + std::to_string(i) + " has a depth format");
                 note(t->desc);
                 m_colorFormats[i] = t->desc.format;
-                // M0 resolve rules: the target must be multisampled, the resolve target single-sample,
+                // Resolve rules: the target must be multisampled, the resolve target single-sample,
                 // same format and size, renderable.
                 if (d.colors[i].resolveTarget) {
                     const auto* r = Find(m_dev.m_textures, d.colors[i].resolveTarget.value);
@@ -134,7 +132,7 @@ namespace rhi {
             ResetPassState();
         }
 
-        // ---- GPU-driven / indirect draws ------------------------------------------------------------
+        // GPU-driven / indirect draws
         void DrawIndirect(BufferHandle argsBuffer, uint64_t offset) override {
             if (!CheckIndirectArgs("DrawIndirect", argsBuffer, offset, sizeof(DrawIndirectArgs))) return;
             if (!CheckDraw("DrawIndirect", false)) return;
@@ -147,7 +145,7 @@ namespace rhi {
             m_inner->DrawIndexedIndirect(argsBuffer, offset);
         }
 
-        // ---- Phase 2: device-side count / dispatch args ----------------------------------------------
+        // device-side count / dispatch args
         void DrawIndirectCount(BufferHandle argsBuffer, BufferHandle countBuffer, uint32_t maxDraws,
                                uint64_t argsOffset, uint64_t countOffset) override {
             if (!m_dev.GetCaps().indirectCount) { Err("DrawIndirectCount needs caps.indirectCount"); return; }
@@ -166,7 +164,7 @@ namespace rhi {
             m_inner->DrawIndexedIndirectCount(argsBuffer, countBuffer, maxDraws, argsOffset, countOffset);
         }
 
-        // ---- compute ---------------------------------------------------------------------------------
+        // compute
         void BeginComputePass(const char* name) override {
             if (m_inPass) { Err("BeginComputePass: a render pass is open (call EndRenderPass first)"); return; }
             if (m_inCompute) { Err("BeginComputePass: a compute pass is already open"); return; }
@@ -214,7 +212,7 @@ namespace rhi {
             m_inner->Dispatch(x, y, z);
         }
 
-        // Phase 2: device-side dispatch args
+        // device-side dispatch args
         void DispatchIndirect(BufferHandle argsBuffer, uint64_t offset) override {
             if (!ComputeActive("DispatchIndirect")) return;
             if (!m_dev.GetCaps().dispatchIndirect) { Err("DispatchIndirect needs caps.dispatchIndirect"); return; }
@@ -222,7 +220,7 @@ namespace rhi {
             m_inner->DispatchIndirect(argsBuffer, offset);
         }
 
-        // ---- texture -> texture ----------------------------------------------------------------------
+        // texture -> texture
         void CopyTextureToTexture(const TextureCopyRegion& region) override {
             if (m_inPass || m_inCompute) { Err("CopyTextureToTexture: not allowed inside a render pass (or a compute pass)"); return; }
             const auto* src = Find(m_dev.m_textures, region.src.value);
@@ -251,7 +249,7 @@ namespace rhi {
             m_inner->CopyTextureToTexture(copy);
         }
 
-        // M0: the scaled blit — the same rules as the copy plus the blit-specific ones (2D,
+        // The scaled blit — the same rules as the copy plus the blit-specific ones (2D,
         // single sample, no stencil formats, Nearest-only depth), from BlitRegion's contract.
         void BlitTexture(const BlitRegion& region) override {
             if (m_inPass || m_inCompute) { Err("BlitTexture: not allowed inside a render pass (or a compute pass)"); return; }
@@ -297,7 +295,7 @@ namespace rhi {
             m_inner->BlitTexture(copy);
         }
 
-        // M0: queries. The pools are checked against the validation tables; an unended
+        // queries. The pools are checked against the validation tables; an unended
         // statistics query is reported by the list's destructor (the last point that knows).
         void WriteTimestamp(QueryPoolHandle pool, uint32_t index) override {
             if (!pool) { Err("WriteTimestamp: not a live query pool"); return; }
@@ -325,7 +323,7 @@ namespace rhi {
             m_inner->EndQuery(pool, index);
         }
 
-        // M0: push constants. The write must land inside a declared range of the BOUND pipeline's
+        // Push constants. The write must land inside a declared range of the BOUND pipeline's
         // layout (its stages within the range's, the bytes inside the range's size, 4-byte
         // aligned) — the same shape every backend maps onto its native mechanism.
         void SetPushConstants(ShaderStage stages, std::span<const std::byte> data) override {
@@ -499,7 +497,7 @@ namespace rhi {
             m_inner->CopyBufferToTexture(s, d, c);
         }
 
-        // The mirror of CopyBufferToTexture (Phase 2 task 6: invalid usage must produce an error
+        // The mirror of CopyBufferToTexture (invalid usage must produce an error
         // and never UB). Same region / pitch rules, plus: depth formats are refused (depth
         // readback goes through a sampled pass), and the DESTINATION write must fit the buffer.
         void CopyTextureToBuffer(TextureHandle s, BufferHandle d, const TextureCopy& c) override {
@@ -549,7 +547,7 @@ namespace rhi {
         }
         void RecordNative(std::function<void(const NativeCommandContext&)> fn) override { m_inner->RecordNative(std::move(fn)); }
 
-        // M0: a pipeline-statistics query that was never EndQuery-ed stops counting at the last
+        // A pipeline-statistics query that was never EndQuery-ed stops counting at the last
         // recorded command: reported here, the last point that still knows.
         ~ValidationCommandList() override {
             for (uint32_t pool : m_queryStats)
@@ -680,9 +678,7 @@ namespace rhi {
         uint32_t m_colorCount = 0, m_samples = 1;
     };
 
-    // =========================================================================================
     //  swapchain: registers the back buffer with the device so it can be used as an attachment
-    // =========================================================================================
     class ValidationSwapchain final : public ISwapchain {
         public:
         ValidationSwapchain(ValidationDevice& device, std::unique_ptr<ISwapchain> inner) : m_dev(device), m_inner(std::move(inner)) {}
@@ -728,9 +724,7 @@ namespace rhi {
         bool m_acquired = false;
     };
 
-    // =========================================================================================
     //  device
-    // =========================================================================================
     ValidationDevice::ValidationDevice(std::unique_ptr<IDevice> inner, bool throwOnError) : m_inner(std::move(inner)), m_throw(throwOnError) {}
     ValidationDevice::~ValidationDevice() = default;
 
@@ -767,7 +761,7 @@ namespace rhi {
         } else if (HasFlag(d.usage, TextureUsage::DepthStencil)) {
             return Fail<TextureHandle>(w + "DepthStencil usage needs a depth format");
         }
-        // R1: block-compressed formats are sample-only images gated on the device's compression
+        // block-compressed formats are sample-only images gated on the device's compression
         // capabilities: no render targets / depth, no storage, no multisampling, 2D only. The
         // initial-data size below uses the block-based FormatBytesForExtent for them.
         if (IsCompressedFormat(d.format)) {
@@ -781,7 +775,7 @@ namespace rhi {
             if (d.samples > 1) return Fail<TextureHandle>(w + "a block-compressed texture cannot be multisampled");
             if (d.dimension != TextureViewDimension::D2) return Fail<TextureHandle>(w + "block-compressed textures are 2D-only in the RHI");
         }
-        // M0 dimension rules (the portable subset: sampling from cube / array / volume textures).
+        // Dimension rules (the portable subset: sampling from cube / array / volume textures).
         if (d.dimension == TextureViewDimension::Cube) {
             if (d.arrayLayers == 0 || d.arrayLayers % 6 != 0) return Fail<TextureHandle>(w + "a cube texture needs a positive multiple of 6 array layers");
         } else if (d.dimension == TextureViewDimension::D2Array) {
@@ -843,7 +837,7 @@ namespace rhi {
             } else if (b.staticSampler) {
                 return Fail<BindLayoutHandle>(bw + "a static sampler is only valid on Sampler bindings");
             }
-            // ---- Phase 2 (bindless / descriptor indexing) ---------------------------------------
+            // Bindless / descriptor indexing
             if (b.updateAfterBind || b.partiallyBound || b.variableCount) {
                 if (!GetCaps().bindless) return Fail<BindLayoutHandle>(bw + "descriptor-indexing flags need caps.bindless (this device has none)");
             }
@@ -871,7 +865,7 @@ namespace rhi {
         if (d.sets.size() > kMaxBindGroups) return Fail<PipelineLayoutHandle>(w + "too many bind groups (max " + std::to_string(kMaxBindGroups) + ")");
         for (size_t i = 0; i < d.sets.size(); ++i)
             if (!m_layouts.count(d.sets[i].value)) return Fail<PipelineLayoutHandle>(w + "set " + std::to_string(i) + " is not a live bind layout");
-        // M0: the push-constants ranges — the portable subset the GL / WebGPU emulation shares:
+        // The push-constants ranges — the portable subset the GL / WebGPU emulation shares:
         // 4-byte aligned, inside caps.maxPushConstantsSize, non-overlapping.
         for (size_t i = 0; i < d.pushConstants.size(); ++i) {
             const auto& r = d.pushConstants[i];
@@ -899,7 +893,7 @@ namespace rhi {
 
         std::set<uint32_t> given;
         std::vector<const BindGroupEntry*> byBinding(kMaxBindingsPerGroup, nullptr);
-        std::map<uint32_t, std::set<uint32_t>> arrayElements; // Phase 2: binding -> written elements
+        std::map<uint32_t, std::set<uint32_t>> arrayElements; // Binding -> written elements
         for (const BindGroupEntry& e : d.entries) {
             const std::string ew = w + "binding " + std::to_string(e.binding) + ": ";
             const BindingDesc* bd = nullptr;
@@ -957,7 +951,7 @@ namespace rhi {
             byBinding[e.binding] = &e;
             given.insert(e.binding); // array bindings may repeat: one insert is enough for the completeness check
         }
-        // Phase 2: the variableCount binding's real length is exactly what the entries describe
+        // The variableCount binding's real length is exactly what the entries describe
         for (const BindingDesc& b : layout->desc.bindings) {
             if (!b.variableCount) continue;
             const uint32_t declared = d.variableCountEntries ? d.variableCountEntries : b.count;
@@ -1136,7 +1130,7 @@ namespace rhi {
         m_inner->WriteTexture(h, data);
     }
 
-    // Phase 3 (streaming): one mip level - the size rule is the mip's own extent, tightly packed.
+    // One mip level - the size rule is the mip's own extent, tightly packed.
     void ValidationDevice::WriteTextureMip(TextureHandle h, uint32_t mip, std::span<const std::byte> data) {
         const TextureInfo* t = Find(m_textures, h.value);
         if (!t) { Report("WriteTextureMip: not a live texture"); return; }
@@ -1149,7 +1143,7 @@ namespace rhi {
         m_inner->WriteTextureMip(h, mip, data);
     }
 
-    // Phase 3 (transient aliasing): forwarded; a transient texture is only valid THIS frame -
+    // forwarded; a transient texture is only valid THIS frame -
     // BeginRenderPass below checks the stamps when a transient image is used as an attachment.
     TextureHandle ValidationDevice::CreateTransientTexture(const TextureDesc& d) {
         const TextureHandle h = m_inner->CreateTransientTexture(d);
@@ -1181,7 +1175,7 @@ namespace rhi {
     }
 
     void ValidationDevice::BeginFrame() {
-        // Phase 3: transient stamps older than frames-in-flight can no longer be created again -
+        // Transient stamps older than frames-in-flight can no longer be created again -
         // prune so a long session does not grow the map (the cross-frame rule only needs recent frames).
         const uint64_t frame = m_inner->FrameIndex();
         for (auto it = m_transientTextures.begin(); it != m_transientTextures.end();) {
@@ -1218,7 +1212,7 @@ namespace rhi {
         m_inner->EndFrame();
     }
 
-    // Phase 4: the leak report from the VALIDATION tables. They carry the descriptor names the
+    // The leak report from the VALIDATION tables. They carry the descriptor names the
     // backend record may not, and they see exactly what the caller created / destroyed, so the
     // report reads the same on every backend.
     std::vector<std::string> ValidationDevice::DescribeLiveResources() const {

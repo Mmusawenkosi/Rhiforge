@@ -37,7 +37,7 @@ namespace rhi::Vk {
         return barrier;
     }
 
-    // Phase 0: per-subresource windows — a barrier addressing [baseMip..baseMip+mipCount) x
+    // per-subresource windows — a barrier addressing [baseMip..baseMip+mipCount) x
     // [baseLayer..baseLayer+layerCount), which is how the subresource state tracker sees the world.
     inline vk::ImageMemoryBarrier2 MakeImageBarrier2Range(vk::Image image, vk::ImageAspectFlags aspect,
                                                           uint32_t baseMip, uint32_t mipCount,
@@ -48,7 +48,7 @@ namespace rhi::Vk {
         return barrier;
     }
 
-    // Phase 0: queue-family ownership transfer release/acquire halves. The RELEASE barrier is
+    // queue-family ownership transfer release/acquire halves. The RELEASE barrier is
     // recorded on the source queue's command buffer (it ends the old usage, src family -> dst
     // family), the ACQUIRE barrier on the destination queue's (it begins the new usage). The
     // pair replaces QueueFamilyIgnored on both sides. `layout` changes ride the same barriers.
@@ -62,7 +62,7 @@ namespace rhi::Vk {
         return barrier;
     }
 
-    // ---- RHI-V3: the sync2 -> legacy 1.0 conversion --------------------------------------------------
+    // The sync2 -> legacy 1.0 conversion
     // The render-pass tier has no Synchronization2: the same tracked state emits the legacy
     // vkCmdPipelineBarrier structs instead of vkCmdPipelineBarrier2. Everything recorded is a
     // sync2-shaped struct (the producers above stay untouched); these helpers convert at the
@@ -116,7 +116,7 @@ namespace rhi::Vk {
         if (!dst) dst = vk::PipelineStageFlagBits2::eBottomOfPipe;
     }
 
-    // ---- Phase 0: real buffer barriers --------------------------------------------------------------------------
+    // Real buffer barriers
     // vk::BufferMemoryBarrier2 from the (unit-tested) BufferState rules. `size` 0 = whole buffer
     // (VK_WHOLE_SIZE), matching the RHI's offset/size conventions.
     inline vk::BufferMemoryBarrier2 MakeBufferBarrier2(vk::Buffer buffer, BufferState from, BufferState to,
@@ -136,7 +136,7 @@ namespace rhi::Vk {
     }
 
     // Every Cmd* helper takes `sync2` after the command buffer (default true — the Synchronization2
-    // path). On the render-pass tier (RHI-V3) the same batch converts to the legacy 1.0 structs and
+    // path). On the render-pass tier the same batch converts to the legacy 1.0 structs and
     // goes out as one vkCmdPipelineBarrier.
     inline void CmdBufferBarrier(const vk::raii::CommandBuffer& cb, bool sync2, vk::Buffer buffer,
                                  BufferState from, BufferState to,
@@ -200,7 +200,7 @@ namespace rhi::Vk {
         cb.pipelineBarrier2(dependencyInfo);
     }
 
-    // Phase 5: read-only -> same read-only needs no barrier (VkSyncLogic::NeedsBarrier); the
+    // read-only -> same read-only needs no barrier (VkSyncLogic::NeedsBarrier); the
     // tracked state makes those redundant transitions vanish instead of being re-issued.
     inline bool CmdImageBarrier(const vk::raii::CommandBuffer& cb, bool sync2, vk::Image image, vk::ImageAspectFlags aspect, uint32_t baseMip, uint32_t mipCount, Usage from, Usage to) {
         if (!NeedsBarrier(from, to)) return false;
@@ -209,7 +209,7 @@ namespace rhi::Vk {
         return true;
     }
 
-    // Phase 0: the per-subresource flavor — the state tracker hands us a window, this emits
+    // The per-subresource flavor — the state tracker hands us a window, this emits
     // exactly that window's barrier (no whole-image coercion).
     inline bool CmdImageBarrierRange(const vk::raii::CommandBuffer& cb, bool sync2, vk::Image image, vk::ImageAspectFlags aspect,
                                      uint32_t baseMip, uint32_t mipCount, uint32_t baseLayer, uint32_t layerCount,

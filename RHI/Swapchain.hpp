@@ -8,7 +8,7 @@
 #include "RHI/Types.hpp"
 
 namespace rhi {
-    // Phase 3: what colour space the presented pixels are encoded in. Srgb is the default
+    // What colour space the presented pixels are encoded in. Srgb is the default
     // UNORM/SRGB chain; Hdr10 asks for an HDR10 (ST2084) presentation when the instance has
     // VK_EXT_swapchain_colorspace AND a matching format exists (caps.hdr10Output), otherwise
     // the swapchain silently falls back to Srgb.
@@ -18,7 +18,7 @@ namespace rhi {
         uint32_t width = 0, height = 0; // pixels; 0 = ask the window
         Format preferredFormat = Format::Undefined; // Undefined = the backend's choice
         bool vsync = true;
-        ColorSpace colorSpace = ColorSpace::Srgb; // Phase 3: HDR10 output where available
+        ColorSpace colorSpace = ColorSpace::Srgb; // HDR10 output where available
     };
 
     // The image to render into this frame. The handle is owned by the swapchain: valid until the

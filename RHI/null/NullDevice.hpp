@@ -32,7 +32,7 @@ namespace rhi::Null {
         ~NullDevice() override;
 
         GraphicsAPI GetAPI() const override { return GraphicsAPI::None; }
-        // R4: the Null device answers the native-texture query with a self-identifying sentinel
+        // The Null device answers the native-texture query with a self-identifying sentinel
         // (the raw handle value in both slots): the conformance suite proves the validation
         // wrapper FORWARDS this call; API-specific consumers still refuse it (api stays None).
         NativeTextureHandles GetTextureNative(TextureHandle texture) const override {
@@ -67,7 +67,7 @@ namespace rhi::Null {
         void Destroy(ComputePipelineHandle h) override { Release(m_computePipelines, h); }
         void Destroy(QueryPoolHandle h) override { Release(m_queryPools, h); }
 
-        // M0: the simulated query pools. Timestamps come from the CPU's steady clock (a device
+        // The simulated query pools. Timestamps come from the CPU's steady clock (a device
         // with no GPU measures the submission's execution with the only clock it has); the
         // pipeline statistics count what the recorded stream knows (see Submit).
         QueryPoolHandle CreateQueryPool(const QueryPoolDesc& desc) override;
@@ -85,14 +85,14 @@ namespace rhi::Null {
                              std::function<void(std::vector<std::byte>)> onReady) override;
         DeviceStats GetStats() const override;
 
-        // ---- Phase 4: loss / leak diagnostics --------------------------------------------------------
+        // Loss / leak diagnostics
         // The same flag a real device loss sets: once lost, BeginFrame / Submit / Acquire keep
         // running (the app's frame loop must not crash) but nothing is recorded or created.
         bool IsDeviceLost() const override { return m_lost; }
         void InjectDeviceLossForTesting() override;
         // Live resources by kind + descriptor name — the shutdown leak report.
         std::vector<std::string> DescribeLiveResources() const override;
-        // ---- Phase 6: the last N submitted streams as readable command traces ------------------------
+        // The last N submitted streams as readable command traces
         std::vector<std::string> RecentFrameTraces() const override;
 
         std::unique_ptr<ICommandList> CreateCommandList() override;
@@ -106,7 +106,7 @@ namespace rhi::Null {
         uint32_t FramesInFlight() const override { return m_framesInFlight; }
         uint64_t FrameIndex() const override { return m_frameIndex; }
 
-        // ---- inspection (tests) -------------------------------------------------------------
+        // inspection (tests)
         // Everything handed to Submit(), oldest first. One entry per submitted command list.
         const std::vector<CommandStream>& Submitted() const { return m_submitted; }
         void ClearSubmitted() { m_submitted.clear(); m_passNameStorage.clear(); }
@@ -165,7 +165,7 @@ namespace rhi::Null {
         uint32_t m_framesInFlight;
         uint64_t m_frameIndex = 0;
         bool m_inFrame = false;
-        bool m_lost = false;           // Phase 4 fault injection / loss simulation
+        bool m_lost = false;           // Fault injection / loss simulation
         size_t m_liveGpuObjects = 0;
 
         HandlePool<BufferTag, BufferRecord> m_buffers;

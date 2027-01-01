@@ -3,9 +3,7 @@
 
 #include "RHI/GpuInfo.hpp"
 
-#if !defined(RHI_GL_FAKE)
     #include "RHI/opengl/GLLoader.hpp" // pulls in glad / GLES headers for the .cpp
-#endif
 
 namespace rhi::GL {
     // Describes the driver behind the CURRENT OpenGL context: identity, limits, which core

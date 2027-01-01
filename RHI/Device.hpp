@@ -16,6 +16,7 @@
 #include "RHI/Swapchain.hpp"
 #include "RHI/GpuInfo.hpp"
 #include "RHI/GraphicsAPI.hpp"
+#include "RHI/Log.hpp"
 
 #include "RHI/NativeWindow.hpp"
 
@@ -31,7 +32,7 @@ namespace rhi {
         bool enableValidation = false;        // wrap the backend in the ValidationDevice
         bool throwOnValidationError = false;  // tests / CI: turn the first error into an exception
         bool vsync = true;
-        // RHI-V1: the explicit Vulkan API version request, packed (MakeApiVersion(1, 2)).
+        // The explicit Vulkan API version request, packed (MakeApiVersion(1, 2)).
         // Valid requests: 1.0 - 1.4 (anything above the compiled headers clamps down). The
         // backend enables the highest feature set at or below the request the physical device
         // can grant; DeviceCaps::apiVersion reports the achieved version and Caps say which
@@ -57,7 +58,7 @@ namespace rhi {
         uint64_t frameIndex = 0;         // the device's current frame counter
         uint64_t handleGenerationWraps = 0; // times any handle slot's generation wrapped (stale-handle aliasing becomes possible after the first)
 
-        // ---- Phase 5: per-frame work counters (the stats overlay / benchmarks read these) ----
+        // per-frame work counters (the stats overlay / benchmarks read these)
         // Reset at BeginFrame, filled while recording / submitting. Backends report what they
         // track; the overlay prints what is non-zero.
         struct Counters {
@@ -70,7 +71,7 @@ namespace rhi {
         };
         Counters counters;
 
-        // ---- Phase 4: memory budgets (VK_EXT_memory_budget through VMA; 0 = not reported) ----
+        // Memory budgets (VK_EXT_memory_budget through VMA; 0 = not reported)
         uint64_t gpuMemoryUsed = 0;      // current allocation across device-local heaps
         uint64_t gpuMemoryBudget = 0;    // the driver's budget (crossing it risks an OOM kill)
     };
@@ -87,7 +88,7 @@ namespace rhi {
         uint32_t queueFamily = 0;  // Vulkan: the graphics queue family index
         uint32_t imageCount = 0;   // Vulkan: swapchain image count (0 until a swapchain exists)
 
-        // ---- Phase 0: explicit cross-queue sync handles ------------------------------------------------------------
+        // Explicit cross-queue sync handles
         // The plan: "expose fence and semaphore handles in the RHI, so cross-queue sync is
         // explicit." Raw handle BITS (64-bit: a VkFence is a pointer on 64-bit targets, a plain
         // integer on 32-bit ones). Vulkan fills: timelineSemaphore (the device-wide timeline;
@@ -106,7 +107,7 @@ namespace rhi {
         uint32_t computeQueueFamily = ~0u; // its family index (~0u = none)
     };
 
-    // R4: per-resource native escape hatch, the per-texture counterpart of
+    // per-resource native escape hatch, the per-texture counterpart of
     // GetNativeHandles(). Lets an API-aware subsystem (scene_renderer/ui's per-API Dear
     // ImGui backends) wrap an RHI texture in its own API idiom (a VkDescriptorSet, a GL
     // texture name, a WGPUTextureView) without the RHI having to know that idiom.
@@ -140,12 +141,12 @@ namespace rhi {
         // dialect and the light-array cap follow it. Vulkan / WebGPU / desktop GL answer
         // false; the base serves every device that does not specialize it.
         virtual bool IsEsClass() const { return false; }
-        // R4: the native view of one texture (NativeTextureHandles above). Returns {} for
+        // The native view of one texture (NativeTextureHandles above). Returns {} for
         // unknown handles or textures that are not samplable - callers treat that as a
         // refused upload.
         virtual NativeTextureHandles GetTextureNative(TextureHandle /*texture*/) const { return {}; }
 
-        // ---- resources ---------------------------------------------------------------------
+        // resources
         virtual BufferHandle CreateBuffer(const BufferDesc& desc, std::span<const std::byte> initialData = {}) = 0;
         // initialData: mip 0, rows tightly packed, top row first (UV origin is top-left everywhere).
         virtual TextureHandle CreateTexture(const TextureDesc& desc, std::span<const std::byte> initialData = {}) = 0;
@@ -180,15 +181,16 @@ namespace rhi {
         // every command in that list, including commands recorded before the write.
         virtual void WriteBuffer(BufferHandle buffer, uint64_t offset, std::span<const std::byte> data) = 0;
         virtual void WriteTexture(TextureHandle texture, std::span<const std::byte> data) = 0; // mip 0, whole image
-        // Phase 3 (streaming): upload ONE mip level of a texture streamed in after creation
+        // Upload ONE mip level of a texture streamed in after creation
         // (texture streaming by mip level). Rides the staging ring + the one upload batch and
-        // the Phase 0 per-subresource barriers: exactly the given mip window transitions, the
+        // the per-subresource barriers: exactly the given mip window transitions, the
         // rest of the image is untouched. `data` must be
         // FormatBytesForExtent(format, max(1, width >> mip), max(1, height >> mip)).
         virtual void WriteTextureMip(TextureHandle texture, uint32_t mip, std::span<const std::byte> data) {
             (void)texture; (void)mip; (void)data;
+            RHI_LOG_ERROR("RHI: {} is not implemented on this backend", "WriteTextureMip");
         }
-        // Phase 3 (VRAM budget): the device memory currently used and the budget the driver
+        // The device memory currently used and the budget the driver
         // reports (VMA + VK_EXT_memory_budget). Zeros when caps.memoryBudget is false. The
         // residency planner reads this once per frame.
         struct MemoryBudget {
@@ -196,7 +198,7 @@ namespace rhi {
             uint64_t budgetBytes = 0;
         };
         virtual MemoryBudget GetMemoryBudget() const { return {}; }
-        // Phase 3 (transient memory aliasing): a texture allocated out of the CURRENT frame
+        // A texture allocated out of the CURRENT frame
         // slot's transient memory pool — its memory is reused by this slot's other transient
         // targets and reset when the slot recycles (frames-in-flight later). Valid for the
         // current frame only; using it in a later frame is invalid (validation flags it).
@@ -216,8 +218,9 @@ namespace rhi {
         // BeginFrame / EndFrame; the buffer must not be destroyed until then.
         virtual void ReadBufferAsync(BufferHandle buffer, uint64_t offset, uint64_t size,
                                       std::function<void(std::vector<std::byte>)> onReady) {
-            (void)buffer; (void)offset; (void)size;
-            if (onReady) onReady({}); // backends without the async road report "nothing to read"
+            // Fallback: a blocking read, delivered before this returns. Empty without caps.readback.
+            if (!GetCaps().readback) RHI_LOG_ERROR("RHI: {} is not implemented on this backend", "ReadBufferAsync");
+            if (onReady) onReady(GetCaps().readback ? ReadBufferSync(buffer, offset, size) : std::vector<std::byte>{});
         }
         // Pumps the backend's event loop so pending async callbacks (ReadBufferAsync, mapAsync)
         // can run. The WebGPU backend needs it; the others do nothing.
@@ -226,12 +229,16 @@ namespace rhi {
         // Snapshot of the live resource counts (debug HUDs / overlays).
         virtual DeviceStats GetStats() const { return {}; }
 
-        // ---- queries (M0: GPU timestamps + pipeline statistics; caps.timestampQueries / .pipelineStatistics) ----
+        // Queries (GPU timestamps + pipeline statistics; caps.timestampQueries / .pipelineStatistics)
         // Creates a pool of `capacity` query slots. Timestamps pools take
         // ICommandList::WriteTimestamp per slot; pipeline-statistics pools BeginQuery/EndQuery
         // (caps.pipelineStatistics — Vulkan only). Returns a null handle when the caps say no
         // or the descriptor is invalid (validation says why).
-        virtual QueryPoolHandle CreateQueryPool(const QueryPoolDesc& desc) { (void)desc; return {}; }
+        virtual QueryPoolHandle CreateQueryPool(const QueryPoolDesc& desc) {
+            (void)desc;
+            RHI_LOG_ERROR("RHI: {} is not implemented on this backend", "CreateQueryPool");
+            return {};
+        }
         virtual void Destroy(QueryPoolHandle) {}
 
         // Reads `count` slots (count 0 = every slot) back as raw uint64 values, nanoseconds for
@@ -239,14 +246,18 @@ namespace rhi {
         // Valid after the work that wrote them has finished (WaitIdle); returns {} otherwise.
         virtual std::vector<uint64_t> ResolveQueryPool(QueryPoolHandle, uint32_t firstQuery = 0, uint32_t count = 0) {
             (void)firstQuery; (void)count;
+            RHI_LOG_ERROR("RHI: {} is not implemented on this backend", "ResolveQueryPool");
             return {};
         }
         // The pipeline-statistics view of ResolveQueryPool (a timestamps pool returns zeros).
-        virtual PipelineStats ResolveStats(QueryPoolHandle) { return {}; }
+        virtual PipelineStats ResolveStats(QueryPoolHandle) {
+            RHI_LOG_ERROR("RHI: {} is not implemented on this backend", "ResolveStats");
+            return {};
+        }
         // Resets every slot of the pool between frames (a pool is reused without recreating it).
         virtual void ResetQueryPool(QueryPoolHandle) {}
 
-        // ---- Phase 4: robustness ---------------------------------------------------------------------
+        // Robustness
         // Device loss: the GPU / driver died (Vulkan VK_ERROR_DEVICE_LOST, a WebGPU device-lost
         // callback, a GL context reset). Once lost, frames are skipped (Acquire returns nullopt,
         // Submit records nothing) instead of crashing on dead handles; the application tears the
@@ -259,13 +270,13 @@ namespace rhi {
         // device is clean; wrapped in a ValidationDevice the names are the descriptors' own.
         virtual std::vector<std::string> DescribeLiveResources() const { return {}; }
 
-        // ---- Phase 6: diagnostics --------------------------------------------------------------------
+        // Diagnostics
         // A readable one-command-per-line trace of the last submitted command lists (the recorded
         // CommandStream, formatted). Only the Null backend records streams; other backends return
         // {} (their debug story is debug groups + object names in RenderDoc / PIX / the browser).
         virtual std::vector<std::string> RecentFrameTraces() const { return {}; }
 
-        // ---- work --------------------------------------------------------------------------
+        // work
         virtual std::unique_ptr<ICommandList> CreateCommandList() = 0;
         // `window` may be null only for the Null backend and for the Vulkan backend (a surfaceless
     // headless device: tests and CI; CreateSwapchain throws there).
@@ -276,15 +287,15 @@ namespace rhi {
         // is submitted outside; drawing into a swapchain image only makes sense inside. Executes in order.
         virtual void Submit(ICommandList& commands) = 0;
         virtual void EndFrame() = 0;
-        // R1 (async compute): submits the list to the named queue. Graphics is the ordered frame
+        // Submits the list to the named queue. Graphics is the ordered frame
         // list every backend has; AsyncCompute needs caps.asyncCompute (the Vulkan dedicated
         // compute family). Backends without one (GL / WebGPU / Null) submit to the graphics
         // queue in order — the RenderGraph's queue-tagged passes serialize there.
         virtual void SubmitToQueue(ICommandList& commands, QueueType queue) { (void)queue; Submit(commands); }
-        // R1: a command list recorded for a specific queue (AsyncCompute must allocate from a
+        // A command list recorded for a specific queue (AsyncCompute must allocate from a
         // family-compatible pool). Backends without a dedicated queue serialize into Submit.
         virtual std::unique_ptr<ICommandList> CreateCommandList(QueueType queue) { (void)queue; return CreateCommandList(); }
-        // ---- Phase 1: parallel recording, deterministic submit order ---------------------------
+        // Parallel recording, deterministic submit order
         // Submits N lists as ONE queue submission whose command-buffer order is exactly the
         // vector's order. The lists are recorded in parallel (worker threads: per-thread
         // command pools, secondary command buffers), arrive as one batch: no other submit can
@@ -296,7 +307,7 @@ namespace rhi {
             for (ICommandList* l : lists) Submit(*l);
             return true;
         }
-        // ---- Phase 1: async pipeline compilation ------------------------------------------------
+        // Async pipeline compilation
         // Starts pipeline creation on an internal worker and runs `done` with the finished
         // handle (or {} on failure) once it is ready. Use for hitches-free first use: create
         // early, use only after done(). DEFAULT: synchronous fallback (CreateRenderPipeline +
@@ -306,7 +317,7 @@ namespace rhi {
             done(CreateRenderPipeline(desc));
         }
 
-        // ---- RHI-V2: the device timeline, exposed ----------------------------------------------
+        // The device timeline, exposed
         // ONE device-wide timeline semaphore is the cross-queue join point (Caps::timelineSemaphore).
         // These three calls are its public face: the payload the next frame's submits will signal,
         // a host-side wait until a past frame's value is fully retired (the WaitIdle that does not
@@ -316,7 +327,7 @@ namespace rhi {
         virtual uint64_t TimelineValue() const { return 0; }
         virtual void WaitTimeline(uint64_t /*value*/) {}
 
-        // ---- RHI-V2: buffer device address (optional path, Caps::bufferDeviceAddress) ----------
+        // Buffer device address (optional path, Caps::bufferDeviceAddress)
         // The raw VkBufferDeviceAddress (a VkDeviceAddress / uint64) of a buffer created with
         // BufferUsage::ShaderDeviceAddress. The compute / storage side embeds it in its shaders
         // (descriptor buffer / push-constant pointer designs). 0 when the caps say no, the

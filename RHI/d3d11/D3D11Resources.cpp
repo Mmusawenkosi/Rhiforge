@@ -10,7 +10,7 @@
 #include "RHI/Log.hpp"
 
 namespace rhi::Dx11 {
-    // ---- buffers ---------------------------------------------------------------------------------
+    // buffers
     // Every GPU-visible buffer is a DEFAULT-usage resource updated with UpdateSubresource (in command
     // order, so queue-ordered by construction); Readback buffers are STAGING so the CPU can map them.
     BufferHandle D3D11Device::CreateBuffer(const BufferDesc& desc, std::span<const std::byte> initialData) {
@@ -167,7 +167,7 @@ namespace rhi::Dx11 {
         return scratchCbs[slot].Get();
     }
 
-    // ---- textures --------------------------------------------------------------------------------
+    // textures
     TextureHandle D3D11Device::CreateTexture(const TextureDesc& desc, std::span<const std::byte> initialData) {
         DeviceImpl& impl = *m_impl;
         const char* name = desc.name ? desc.name : "";
@@ -246,7 +246,7 @@ namespace rhi::Dx11 {
         }
         impl.SetName(rec.resource.Get(), name);
 
-        // ---- views ---------------------------------------------------------------------------------
+        // views
         if (needSrv) {
             D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
             sd.Format = static_cast<DXGI_FORMAT>(ToDxgiSrvFormat11(desc.format));
@@ -388,7 +388,7 @@ namespace rhi::Dx11 {
 
     void DeviceImpl::UnregisterSwapchainImage(TextureHandle image) { textures.Free(image); }
 
-    // ---- samplers / layouts / groups -----------------------------------------------------------------
+    // samplers / layouts / groups
     SamplerHandle D3D11Device::CreateSampler(const SamplerDesc& desc) {
         const bool aniso = desc.maxAnisotropy > 1.0f;
         D3D11_SAMPLER_DESC sd{};
@@ -451,7 +451,7 @@ namespace rhi::Dx11 {
         return m_impl->shaders.Allocate(std::move(rec));
     }
 
-    // ---- destruction -----------------------------------------------------------------------------------
+    // destruction
     // The runtime keeps a resource alive while the context still references it, so releasing a record
     // is safe even if a list in flight bound it; the lock keeps a Destroy from racing a replay.
     void D3D11Device::Destroy(BufferHandle h) { std::lock_guard lock(m_impl->ctxMutex); m_impl->buffers.Free(h); }

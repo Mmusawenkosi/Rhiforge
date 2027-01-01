@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Phase 4: the D3D12 ICommandList implementation. Windows-only (see D3D12Device.hpp).
+// The D3D12 ICommandList implementation. Windows-only (see D3D12Device.hpp).
 // HLSL generated from RHI/shaders/internal, one string per entry point.
 #include "kInternalBlitMip_vsMain.hpp"
 #include "kInternalBlitMip_psMain.hpp"
@@ -706,7 +706,7 @@ namespace rhi::Dx12 {
         const std::optional<uint32_t> frameSlot = m_device.Impl().AllocateFrameDescriptor();
         if (!frameSlot) return; // before any barrier, so states stay as tracked
 
-        // ---- states. Mip generation blits level N-1 -> N of the SAME resource, so the barriers must be
+        // states. Mip generation blits level N-1 -> N of the SAME resource, so the barriers must be
         // PER SUBRESOURCE: mip N-1 is a pixel-shader resource while mip N is the render target (one
         // whole-resource state cannot be both - sampling a texture that is in RENDER_TARGET is invalid).
         auto* srcRes = static_cast<ID3D12Resource*>(srcTex->resource);

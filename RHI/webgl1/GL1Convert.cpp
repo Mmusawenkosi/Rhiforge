@@ -12,7 +12,7 @@ namespace rhi::Gl1 {
                 t = {true, GL_LUMINANCE, GL_UNSIGNED_BYTE, false, false, false, true};
                 break;
             case Format::RG8Unorm:
-                // LUMINANCE_ALPHA: first channel -> rgb, second channel -> .a (documented in docs/WEBGL1.md).
+                // LUMINANCE_ALPHA: first channel -> rgb, second channel -> .a.
                 t = {true, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, false, false, false, true};
                 break;
             case Format::RGBA8Unorm: case Format::RGBA8Srgb:

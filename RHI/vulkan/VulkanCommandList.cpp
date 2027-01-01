@@ -17,7 +17,7 @@ namespace rhi::Vk {
     const vk::raii::CommandBuffer& VulkanCommandList::Cb() {
         if (!m_cb) {
             vk::CommandBufferAllocateInfo allocInfo{};
-            // R1: async-compute lists allocate from the compute family's pool (family-compatible pools are mandatory).
+            // async-compute lists allocate from the compute family's pool (family-compatible pools are mandatory).
             allocInfo.commandPool = *(m_queue == QueueType::AsyncCompute && m_dev.Context().HasComputeQueue()
                                           ? m_dev.Context().GetComputePool()
                                           : m_dev.Context().GetCommandPool());
@@ -34,7 +34,7 @@ namespace rhi::Vk {
 
     // A global memory barrier, e.g. after a Dispatch (its shader writes must be visible to
     // everything that follows) — same shape as the one CopyBuffer emits. On the render-pass
-    // tier (RHI-V3) the same domain goes out as the legacy 1.0 vkCmdPipelineBarrier.
+    // tier the same domain goes out as the legacy 1.0 vkCmdPipelineBarrier.
     static void CmdMemoryBarrier(const vk::raii::CommandBuffer& cb, bool sync2, vk::PipelineStageFlags2 srcStage,
                                  vk::AccessFlags2 srcAccess, vk::PipelineStageFlags2 dstStage, vk::AccessFlags2 dstAccess) {
         vk::MemoryBarrier2 barrier{};
@@ -58,7 +58,7 @@ namespace rhi::Vk {
         cb.pipelineBarrier2(dependencyInfo);
     }
 
-    // ---- Phase 0: per-subresource + buffer barrier emission ------------------------------------------------
+    // per-subresource + buffer barrier emission
     // Windowed image transition. Whole-image windows keep the legacy single-barrier fast path;
     // windowed ones (one mip, one cascade layer) emit exactly the touched window's barrier from
     // the tracked per-subresource state, leaving the rest of the image's layouts alone.
@@ -91,12 +91,12 @@ namespace rhi::Vk {
         m_bufferStates[static_cast<uint32_t>(key)] = to;
     }
 
-    // ------------------------------------------------------------------------------------------- render pass
+    // render pass
     void VulkanCommandList::BeginRenderPass(const RenderPassDesc& d) {
         if (m_inPass) { RHI_LOG_ERROR("Vulkan RHI: BeginRenderPass inside a render pass"); return; }
         if (m_inCompute) { RHI_LOG_ERROR("Vulkan RHI: BeginRenderPass inside a compute pass"); return; }
 
-        // RHI-V3: dynamic rendering is the primary path; the render-pass tier (a device without
+        // Dynamic rendering is the primary path; the render-pass tier (a device without
         // dynamic rendering in any spelling — core 1.3 or the KHR extension) records a
         // traditional VkRenderPass + VkFramebuffer instead.
         if (!m_dev.DynamicRendering()) {
@@ -108,7 +108,7 @@ namespace rhi::Vk {
         std::array<vk::RenderingAttachmentInfo, kMaxColorAttachments> colors{};
         vk::RenderingAttachmentInfo depthInfo{};
         bool hasDepth = false;
-        vk::RenderingAttachmentInfo stencilInfo{}; // M0: stencil-capable depth formats attach the same view here too
+        vk::RenderingAttachmentInfo stencilInfo{}; // stencil-capable depth formats attach the same view here too
         bool hasStencilAttachment = false;
         uint32_t width = 0, height = 0;
         m_passAttachments.clear(); // per pass: the attachments EndRenderPass may move to ShaderRead
@@ -134,7 +134,7 @@ namespace rhi::Vk {
             colors[i].storeOp = ToVk(d.colors[i].store);
             const auto& c = d.colors[i].clear; // already in the target's own encoding (the renderer linearised sRGB for sRGB targets)
             colors[i].clearValue = vk::ClearValue{vk::ClearColorValue{std::array<float, 4>{c[0], c[1], c[2], c[3]}}};
-            // M0 MSAA resolve: Vulkan resolves at the end of the dynamic render pass. The resolve
+            // MSAA resolve: Vulkan resolves at the end of the dynamic render pass. The resolve
             // image is transitioned to the attachment layout here and tracked like a written target.
             if (d.colors[i].resolveTarget) {
                 VulkanDevice::TextureRec* r = m_dev.GetTexture(d.colors[i].resolveTarget);
@@ -151,7 +151,7 @@ namespace rhi::Vk {
         if (d.depth.target) {
             VulkanDevice::TextureRec* t = m_dev.GetTexture(d.depth.target);
             if (!t || !t->view) { RHI_LOG_ERROR("Vulkan RHI: the depth attachment is not a renderable texture"); return; }
-            // R4 (CSM): baseLayer > 0 renders into that LAYER of a D2Array depth target
+            // baseLayer > 0 renders into that LAYER of a D2Array depth target
             // (cascade i of the shadow map) through its per-layer view.
             if (d.depth.baseLayer > 0) {
                 if (t->desc.dimension != TextureViewDimension::D2Array || d.depth.baseLayer >= t->desc.arrayLayers) {
@@ -170,7 +170,7 @@ namespace rhi::Vk {
             depthInfo.storeOp = ToVk(d.depth.store);
             depthInfo.clearValue = vk::ClearValue{vk::ClearDepthStencilValue{d.depth.clearDepth, d.depth.clearStencil}};
             hasDepth = true;
-            // M0 depth resolve (caps.depthResolve): sample-zero is the universally supported mode
+            // Depth resolve (caps.depthResolve): sample-zero is the universally supported mode
             // (average needs a filterable depth format; eMin/eMax are their own feature bits).
             if (d.depth.resolveTarget) {
                 VulkanDevice::TextureRec* r = m_dev.GetTexture(d.depth.resolveTarget);
@@ -191,7 +191,7 @@ namespace rhi::Vk {
         }
 
         const vk::raii::CommandBuffer& cb = Cb();
-        m_dev.m_barriersEmitted += static_cast<uint32_t>(barriers.size()); // Phase 5: overlay counter
+        m_dev.m_barriersEmitted += static_cast<uint32_t>(barriers.size()); // Overlay counter
         CmdBarriers(cb, m_sync2, barriers);
 
         vk::RenderingInfo renderingInfo{};
@@ -213,7 +213,7 @@ namespace rhi::Vk {
         for (BoundGroup& g : m_groups) g = {};
     }
 
-    // ---- RHI-V3: the render-pass tier (traditional VkRenderPass + VkFramebuffer) --------------
+    // The render-pass tier (traditional VkRenderPass + VkFramebuffer)
     // Same attachment handling and tracked barriers as the dynamic path; the pass itself is a
     // cached VkRenderPass + VkFramebuffer (VulkanDevice owns both caches). Colour MSAA resolves
     // ride POST-PASS blits: subpass resolve attachments would need pipelines created with the
@@ -353,7 +353,7 @@ namespace rhi::Vk {
         if (!m_inPass) return;
         EndOpenPass();
         RecordLegacyResolves();
-        // Phase 7: this pass's attachments with Sampled usage are about to be sampled by a later
+        // This pass's attachments with Sampled usage are about to be sampled by a later
         // pass (the post pass presenting the scene target, the lit pass sampling the shadow map) —
         // their descriptors expect ShaderReadOnlyOptimal, so move them there now (like
         // CopyBufferToTexture does for uploads). Presentable back buffers have no Sampled usage and
@@ -379,7 +379,7 @@ namespace rhi::Vk {
         m_layoutSetCount = p->setCount;
         for (BoundGroup& g : m_groups) g.dirty = static_cast<bool>(g.group); // re-bind everything for the new layout
         // dynamic stencil reference: the pipeline's own value becomes current at bind time.
-        // RHI-V3: without extended dynamic state (core 1.3 / EXT) the reference is static —
+        // Without extended dynamic state (core 1.3 / EXT) the reference is static —
         // the pipeline's own value already applies, so the call is skipped.
         if (m_dev.HasExtendedDynamicState()) m_cb->setStencilReference(vk::StencilFaceFlagBits::eFrontAndBack, p->stencilReference);
     }
@@ -409,7 +409,7 @@ namespace rhi::Vk {
     void VulkanCommandList::SetVertexBuffer(uint32_t slot, BufferHandle buffer, uint64_t offset) {
         VulkanDevice::BufferRec* b = m_dev.GetBuffer(buffer);
         if (!m_inPass || !b) return;
-        // Phase 0: real buffer barrier (the plan: vertex reads) — TransferDst/StorageWrite/
+        // Real buffer barrier — TransferDst/StorageWrite/
         // HostWrite -> VertexRead is scoped, not a global memory barrier.
         TransitionBuffer(*b, BufferState::VertexRead, offset, VK_WHOLE_SIZE);
         const vk::Buffer handle = b->buffer;
@@ -420,7 +420,7 @@ namespace rhi::Vk {
     void VulkanCommandList::SetIndexBuffer(BufferHandle buffer, IndexType type, uint64_t offset) {
         VulkanDevice::BufferRec* b = m_dev.GetBuffer(buffer);
         if (!m_inPass || !b) return;
-        TransitionBuffer(*b, BufferState::IndexRead, offset, VK_WHOLE_SIZE); // Phase 0: index fetch scope
+        TransitionBuffer(*b, BufferState::IndexRead, offset, VK_WHOLE_SIZE); // Index fetch scope
         m_cb->bindIndexBuffer(b->buffer, offset, ToVk(type));
     }
 
@@ -451,11 +451,11 @@ namespace rhi::Vk {
         m_cb->drawIndexed(indexCount, instanceCount, firstIndex, baseVertex, firstInstance);
     }
 
-    // ----------------------------------------------------------------------------- GPU-driven / indirect
+    // GPU-driven / indirect
     void VulkanCommandList::DrawIndirect(BufferHandle argsBuffer, uint64_t offset) {
         VulkanDevice::BufferRec* args = m_dev.GetBuffer(argsBuffer);
         if (!m_inPass || !args) return;
-        TransitionBuffer(*args, BufferState::IndirectRead, offset, sizeof(DrawIndirectArgs)); // Phase 0: the compute-written args -> indirect-read scope
+        TransitionBuffer(*args, BufferState::IndirectRead, offset, sizeof(DrawIndirectArgs)); // The compute-written args -> indirect-read scope
         FlushBindGroups();
         m_cb->drawIndirect(args->buffer, static_cast<vk::DeviceSize>(offset), 1, sizeof(DrawIndirectArgs));
     }
@@ -463,12 +463,12 @@ namespace rhi::Vk {
     void VulkanCommandList::DrawIndexedIndirect(BufferHandle argsBuffer, uint64_t offset) {
         VulkanDevice::BufferRec* args = m_dev.GetBuffer(argsBuffer);
         if (!m_inPass || !args) return;
-        TransitionBuffer(*args, BufferState::IndirectRead, offset, sizeof(DrawIndexedIndirectArgs)); // Phase 0
+        TransitionBuffer(*args, BufferState::IndirectRead, offset, sizeof(DrawIndexedIndirectArgs));
         FlushBindGroups();
         m_cb->drawIndexedIndirect(args->buffer, static_cast<vk::DeviceSize>(offset), 1, sizeof(DrawIndexedIndirectArgs));
     }
 
-    // ---- Phase 2: indirect with a DEVICE-side count --------------------------------------------
+    // Indirect with a DEVICE-side count
     // The count buffer is read at DRAW time by the GPU: a compute cull pass writes the draw
     // count directly and no host round trip happens. maxDraws is the hard capacity (the device
     // never executes more, no matter what a broken count buffer says). The count buffer rides
@@ -507,7 +507,7 @@ namespace rhi::Vk {
                                        maxDraws, sizeof(DrawIndexedIndirectArgs));
     }
 
-    // ----------------------------------------------------------------------------------------------- compute
+    // compute
     void VulkanCommandList::BeginComputePass(const char*) {
         if (m_inPass) { RHI_LOG_ERROR("Vulkan RHI: BeginComputePass inside a render pass"); return; }
         if (m_inCompute) { RHI_LOG_ERROR("Vulkan RHI: BeginComputePass inside a compute pass"); return; }
@@ -534,7 +534,7 @@ namespace rhi::Vk {
         for (BoundGroup& g : m_groups) g.dirty = static_cast<bool>(g.group);
     }
 
-    // Phase 2: device-side dispatch args (a compute pass spawns the next one — compaction,
+    // device-side dispatch args (a compute pass spawns the next one — compaction,
     // scan, cull chains). argsBuffer holds DispatchIndirectCommand { x, y, z } uint32s.
     void VulkanCommandList::DispatchIndirect(BufferHandle argsBuffer, uint64_t offset) {
         VulkanDevice::BufferRec* args = m_dev.GetBuffer(argsBuffer);
@@ -547,14 +547,26 @@ namespace rhi::Vk {
     void VulkanCommandList::Dispatch(uint32_t x, uint32_t y, uint32_t z) {
         if (!m_inCompute) return;
         FlushBindGroups();
+        // Storage textures are in the general layout only while the dispatch runs; afterwards they can be sampled.
+        const auto transitionStorage = [&](Usage to) {
+            for (uint32_t set = 0; set < m_layoutSetCount && set < kMaxBindGroups; ++set) {
+                const VulkanDevice::BindGroupRec* group = m_groups[set].group ? m_dev.GetBindGroup(m_groups[set].group) : nullptr;
+                if (!group) continue;
+                for (const TextureHandle handle : group->storageTextures)
+                    if (VulkanDevice::TextureRec* t = m_dev.GetTexture(handle))
+                        TransitionWindow(*t, SubresourceRange{.baseMip = 0, .mipCount = 1, .baseLayer = 0, .layerCount = 1}, to);
+            }
+        };
+        transitionStorage(Usage::StorageWrite);
         m_cb->dispatch(x, y, z);
+        transitionStorage(Usage::ShaderRead);
         // The dispatch's storage-buffer writes must be visible to everything that follows (a later
         // dispatch reading them, an indirect draw consuming the args buffer it produced, a transfer).
         CmdMemoryBarrier(Cb(), m_sync2, vk::PipelineStageFlagBits2::eComputeShader, vk::AccessFlagBits2::eShaderWrite,
                          vk::PipelineStageFlagBits2::eAllCommands, vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite);
     }
 
-    // ----------------------------------------------------------------------------------------------- copies
+    // copies
     void VulkanCommandList::CopyTextureToTexture(const TextureCopyRegion& region) {
         VulkanDevice::TextureRec* s = m_dev.GetTexture(region.src);
         VulkanDevice::TextureRec* d = m_dev.GetTexture(region.dst);
@@ -594,7 +606,7 @@ namespace rhi::Vk {
         VulkanDevice::BufferRec* d = m_dev.GetBuffer(dst);
         if (m_inPass || m_inCompute || !s || !d) return;
         const vk::raii::CommandBuffer& cb = Cb();
-        // Phase 0: real buffer barriers both sides of the copy (the plan's "real buffer barriers
+        // Real buffer barriers both sides of the copy ("real buffer barriers
         // instead of global ones"): src -> TransferSrc (its last writer must be visible to the
         // transfer read), dst -> TransferDst (the written range available to the next reader).
         // Emitted through the tracked per-buffer state, so redundant ones vanish.
@@ -612,7 +624,7 @@ namespace rhi::Vk {
 
         const vk::raii::CommandBuffer& cb = Cb();
         CmdImageBarrier(cb, m_sync2, t->image, t->aspect, 0, t->desc.mipLevels, t->state, Usage::TransferDst); // whole image, contents kept
-        // M0: `z` selects the base layer (2D array / cube) or depth position (volume); the extent
+        // `z` selects the base layer (2D array / cube) or depth position (volume); the extent
         // covers depthOrLayers slices in one copy.
         const bool volume = t->desc.dimension == TextureViewDimension::D3;
         const uint32_t layerCount = volume ? 1u : c.depthOrLayers;
@@ -642,7 +654,7 @@ namespace rhi::Vk {
 
         const vk::raii::CommandBuffer& cb = Cb();
         CmdImageBarrier(cb, m_sync2, t->image, t->aspect, c.mipLevel, 1, t->state, Usage::TransferSrc); // the copied level only
-        // M0: slice addressing mirrors CopyBufferToTexture (baseArrayLayer for layers, z + depth for volumes).
+        // Slice addressing mirrors CopyBufferToTexture (baseArrayLayer for layers, z + depth for volumes).
         const bool volume = t->desc.dimension == TextureViewDimension::D3;
         const uint32_t layerCount = volume ? 1u : c.depthOrLayers;
         vk::BufferImageCopy region{};
@@ -667,7 +679,7 @@ namespace rhi::Vk {
         const uint32_t levels = t->desc.mipLevels;
         if (levels < 2) return; // nothing to generate (also: the format could not blit and was created single-level)
 
-        // Phase 0: every step is a per-mip window transition (the plan's per-subresource
+        // Every step is a per-mip window transition (per-subresource
         // tracking). Each level's state lives in its own table cell; the mip chain no longer
         // re-orders the whole image's layout.
         const vk::raii::CommandBuffer& cb = Cb();
@@ -693,7 +705,7 @@ namespace rhi::Vk {
         t->state = Usage::ShaderRead;
     }
 
-    // M0: the scaled blit. vkCmdBlitImage with the two rects as offset pairs; validation has
+    // The scaled blit. vkCmdBlitImage with the two rects as offset pairs; validation has
     // already guaranteed same format, single sample, 2D, no stencil (stencil aspects cannot
     // blit) and Nearest on depth — the only remaining rule is Vulkan's own: Linear-filtered
     // blits need the format to be filterable (integers are Nearest; the RHI exposes none yet).
@@ -736,7 +748,7 @@ namespace rhi::Vk {
         }
     }
 
-    // M0: queries. WriteTimestamp uses the sync-2 write at ALL_COMMANDS (the point-write the
+    // queries. WriteTimestamp uses the sync-2 write at ALL_COMMANDS (the point-write the
     // stream's exact place means); the statistics brackets arm / close a pool slot around the
     // commands between Begin and End (draws and dispatches both count).
     void VulkanCommandList::WriteTimestamp(QueryPoolHandle pool, uint32_t index) {
@@ -755,7 +767,7 @@ namespace rhi::Vk {
         Cb().endQuery(*rec->pool, index);
     }
 
-    // M0: native push constants — vkCmdPushConstants into the bound pipeline layout's ranges
+    // Native push constants — vkCmdPushConstants into the bound pipeline layout's ranges
     // (validation already checked the write fits a declared range); offset 0 of the block.
     void VulkanCommandList::SetPushConstants(ShaderStage stages, std::span<const std::byte> data) {
         if (data.empty() || !m_layout) return;
@@ -778,7 +790,7 @@ namespace rhi::Vk {
         fn(ctx);
     }
 
-    // Phase 6: readable captures. The group name lands in RenderDoc / PIX / the validation
+    // Readable captures. The group name lands in RenderDoc / PIX / the validation
     // output; a stack counter keeps them balanced even when the app forgets a Pop.
     void VulkanCommandList::PushDebugGroup(const char* name) {
         if (!name) return;
@@ -813,7 +825,7 @@ namespace rhi::Vk {
         m_cb.reset();
         m_presentables.clear();
         m_touchesPresentable = false;
-        // Phase 1: the executed secondaries ride along so they stay alive until the frame fence
+        // The executed secondaries ride along so they stay alive until the frame fence
         // retires them (they are freed back into their per-thread pools from there).
         for (SecondarySlot& slot : m_secondaries) {
             if (slot.cb && slot.ended) out.secondaries.push_back(std::move(*slot.cb));
@@ -822,7 +834,7 @@ namespace rhi::Vk {
         return out;
     }
 
-    // ---- Phase 1: parallel recording (secondary command buffers) --------------------------------
+    // Parallel recording (secondary command buffers)
     // Allocated from the CALLING thread's pool (VulkanContext::GetCommandPool is per-thread),
     // so several worker threads can record at once. The buffers are executed OUTSIDE render /
     // compute passes (ExecuteSecondaries validates that): a dynamic-rendering secondary inside

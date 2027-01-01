@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Phase 4: the D3D12 ISwapchain implementation. Windows-only (see D3D12Swapchain.hpp).
+// The D3D12 ISwapchain implementation. Windows-only (see D3D12Swapchain.hpp).
 #include "RHI/Error.hpp"
 
 #include "RHI/d3d12/D3D12Swapchain.hpp"

@@ -41,7 +41,7 @@ namespace rhi::Gl1 {
 
     std::optional<BackBuffer> GL1Swapchain::Acquire() {
         if (!m_surface) return std::nullopt;
-        if (m_dev.IsDeviceLost()) return std::nullopt; // Phase 4: reset context — skip frames
+        if (m_dev.IsDeviceLost()) return std::nullopt; // Reset context — skip frames
         // The drawable size can change without an OnResize (SDL on some platforms): poll it, like
         // the WebGPU backend polls the canvas size every frame.
         const Extent2D px = m_dev.GetWindow().GetPixelSize();

@@ -1,13 +1,9 @@
-# RHI threading contract (Phases 0–1: the parallel recording work)
-
-## The contract
+# Threading contract
 
 - **The render thread drives the frame.** `BeginFrame / Submit / SubmitBatch / EndFrame`,
-  swapchain acquire/present and the frame fences run on the thread that created the device
-  (the thread `Application::Frame()` runs on).
+  swapchain acquire/present and the frame fences run on the thread that created the device.
 - **Command recording is parallel.** A command list is created on and used by ONE thread (lists
-  are not synchronized), but several lists can record at the same time — that is the whole point
-  of Phase 1:
+  are not synchronized), but several lists can record at the same time.
   * `IDevice::CreateCommandList()` per worker thread. The Vulkan backend allocates from
     **per-thread command pools** (`VulkanContext::GetCommandPool()`, one pool per recording
     thread besides the creator's), so recording threads never touch the same pool.
@@ -24,7 +20,7 @@
   submission whose command-buffer order is the vector's order — no other submit can slip
   between them. At most one list of the batch may render into the swapchain image (one acquire
   wait + one present signal per frame, wherever it sits in the order). The plan is the pure
-  `PlanSubmitBatch` in `RHI/vulkan/VkSyncLogic.{hpp,cpp}` (unit-tested in VulkanLogicTests);
+  `PlanSubmitBatch` in `RHI/vulkan/VkSyncLogic.{hpp,cpp}` (unit-tested in VulkanTests);
   the Vulkan implementation is one `vk::SubmitInfo2`/`vk::SubmitInfo` with N command buffers
   and ONE frame fence retiring the whole batch (primaries *and* executed secondaries).
   Backends with a single queue (GL / WebGPU / Null) fall back to ordered `Submit` calls.
@@ -37,8 +33,7 @@
   The pipeline cache is guarded by `VulkanDevice::m_pipelineCacheMutex`.
 - **Async pipeline compilation.** `IDevice::CreateRenderPipelineAsync(desc, done)` compiles on a
   dedicated worker thread (the *only* second thread that touches the pipeline cache) and runs
-  `done(handle)` on that thread when ready — hand the handle back to the job system inside the
-  callback. Use it for first-use-hitch-free pipelines: create early, use only after `done`.
+  `done(handle)` on that thread when ready. Use it for first-use-hitch-free pipelines: create early, use only after `done`.
   Every backend inherits the synchronous fallback from `Device.hpp`; Vulkan overrides it. If
   `std::thread` cannot spawn, the call degrades to the synchronous path automatically.
 - **Async compute (cross-queue).** `SubmitToQueue(list, QueueType::AsyncCompute)` signals the
@@ -46,15 +41,6 @@
   frame-path submit (`Submit`, `SubmitBatch`, `SubmitEmpty`) waits every pending value via
   `vk::SubmitInfo2` and signals the frame's own value (`VulkanContext::ReleaseTimeline()`), so
   the host can join a frame with `VulkanContext::WaitTimeline(frameValue)`. Without the
-  timeline feature the R1 binary-semaphore path stays (`m_computeDone*` recycling).
-- **Assets** (`AssetManager`) still load through the job system and marshal GPU-side results
-  (Create* calls are fine on workers) — the file/database side has no internal locking.
+  timeline feature it uses binary semaphores (`m_computeDone*` recycling).
 - The validation decorator adds no locking; it checks the same contract.
 
-## ThreadSanitizer
-
-Configure with `-DTITAN_ENABLE_SANITIZERS=ON` (adds -fsanitize=thread) and run the test suite.
-The Null backend covers the RHI core; the VK/GL backends need the lab runners. Known-safe
-cross-thread state: the handle pools, the staging ring/upload batch (`m_uploadMutex`), the
-pipeline cache (`m_pipelineCacheMutex`), the compile worker's job queue, and the platform event
-callback (posts to the main loop).

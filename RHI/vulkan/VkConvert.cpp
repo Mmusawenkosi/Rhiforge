@@ -202,7 +202,7 @@ namespace rhi::Vk {
         if (HasFlag(u, BufferUsage::CopySrc)) out |= vk::BufferUsageFlagBits::eTransferSrc;
         if (HasFlag(u, BufferUsage::CopyDst)) out |= vk::BufferUsageFlagBits::eTransferDst;
         if (HasFlag(u, BufferUsage::Indirect)) out |= vk::BufferUsageFlagBits::eIndirectBuffer;
-        // RHI-V2 (optional path): the address-query road (Caps::bufferDeviceAddress). The usage bit
+        // The address-query road (Caps::bufferDeviceAddress). The usage bit
         // must ride the buffer from creation, or vkGetBufferDeviceAddress refuses it later.
         if (HasFlag(u, BufferUsage::ShaderDeviceAddress)) out |= vk::BufferUsageFlagBits::eShaderDeviceAddress;
         return out;
@@ -248,7 +248,7 @@ namespace rhi::Vk {
             case Layout::ColorAttachment: return vk::ImageLayout::eColorAttachmentOptimal;
             case Layout::DepthStencilAttachment: return vk::ImageLayout::eDepthStencilAttachmentOptimal;
             case Layout::PresentSrc: return vk::ImageLayout::ePresentSrcKHR;
-            // Phase 0: the read-only depth and storage-image layouts the new Usage states need
+            // The read-only depth and storage-image layouts the new Usage states need
             case Layout::DepthStencilReadOnly: return vk::ImageLayout::eDepthStencilReadOnlyOptimal;
             case Layout::General: return vk::ImageLayout::eGeneral;
         }
@@ -264,7 +264,7 @@ namespace rhi::Vk {
         if (HasFlag(s, Stage::ColorOutput)) out |= vk::PipelineStageFlagBits2::eColorAttachmentOutput;
         if (HasFlag(s, Stage::FragmentTests)) out |= vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests;
         if (HasFlag(s, Stage::BottomOfPipe)) out |= vk::PipelineStageFlagBits2::eBottomOfPipe;
-        // Phase 0: vertex/indirect/host scopes for real buffer barriers and vertex-stage image reads
+        // vertex/indirect/host scopes for real buffer barriers and vertex-stage image reads
         if (HasFlag(s, Stage::DrawIndirect)) out |= vk::PipelineStageFlagBits2::eDrawIndirect;
         if (HasFlag(s, Stage::VertexInput)) out |= vk::PipelineStageFlagBits2::eVertexInput;
         if (HasFlag(s, Stage::VertexShader)) out |= vk::PipelineStageFlagBits2::eVertexShader;
@@ -284,7 +284,7 @@ namespace rhi::Vk {
         if (HasFlag(a, Access::DepthRead)) out |= vk::AccessFlagBits2::eDepthStencilAttachmentRead;
         if (HasFlag(a, Access::DepthWrite)) out |= vk::AccessFlagBits2::eDepthStencilAttachmentWrite;
         if (HasFlag(a, Access::IndirectCommandRead)) out |= vk::AccessFlagBits2::eIndirectCommandRead;
-        // Phase 0: the buffer-side access scopes (vertex/index fetch, UBO reads, host memory)
+        // The buffer-side access scopes (vertex/index fetch, UBO reads, host memory)
         if (HasFlag(a, Access::VertexAttributeRead)) out |= vk::AccessFlagBits2::eVertexAttributeRead;
         if (HasFlag(a, Access::IndexRead)) out |= vk::AccessFlagBits2::eIndexRead;
         if (HasFlag(a, Access::UniformRead)) out |= vk::AccessFlagBits2::eUniformRead;

@@ -4,7 +4,7 @@ Copyright 2026 The RhiForge Authors
 Licensed under the Apache License, Version 2.0 (see the LICENSE file in this directory).
 
 RhiForge is a render hardware interface: one C++20 API over Vulkan, Direct3D 12, Direct3D 11, OpenGL / OpenGL ES,
-WebGL 1 and WebGPU. It originated inside the TitanForge engine and is being separated into a standalone library.
+WebGL 1 and WebGPU. It originated inside the TitanForge engine.
 
 Optional third-party components. RhiForge does not bundle them; each backend compiles against the ones for the API
 it targets, and each project's own licence applies to its code:

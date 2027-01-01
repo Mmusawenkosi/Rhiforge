@@ -53,7 +53,7 @@ cmake -S . -B build -D RHI_BACKEND_VULKAN=ON -D RHI_BACKEND_OPENGL=ON
 |---|---|---|
 | `RHIFORGE_BUILD_SHARED` | `OFF` | a shared library (DLL / .so) instead of static |
 | `RHIFORGE_BUILD_TESTS` | `ON` | the unit tests (GoogleTest from `external/`, else fetched) |
-| `RHIFORGE_BUILD_EXAMPLES` | `ON` | `win32_triangle` and `hello_rhi` |
+| `RHIFORGE_BUILD_EXAMPLES` | `ON` | `win32_triangle` |
 | `RHIFORGE_INSTALL` | `ON` | install rules + the CMake package |
 | `RHI_BACKEND_<API>` | per platform | `VULKAN`, `OPENGL`, `WEBGL1`, `WEBGPU`, `D3D12`, `D3D11`, `SOFTWARE` |
 
@@ -97,5 +97,5 @@ of backends the library was built with; `rhi::AvailableApis()` answers at runtim
 
 `RHI/SurfaceDesc.hpp` (describing a window without subclassing anything), `RHI/Version.hpp` (the
 version's single source of truth), and a comment block at the top of every public header
-explaining what it guarantees and what validation catches. The 16 test suites in `tests/` double
+explaining what it guarantees and what validation catches. The 15 test files in `tests/` double
 as executable documentation for each subsystem.

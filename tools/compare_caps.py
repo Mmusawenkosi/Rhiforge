@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Roadmap 2.4: save the Vulkan capability report of your GPU and of lavapipe, and compare them.
+"""Save the Vulkan capability report of your GPU and of lavapipe, and compare them.
 
     python tools/compare_caps.py --mesa C:\\mesa
 

@@ -382,7 +382,7 @@ TEST(SoftwareBackend, PipelineStatisticsCountRealWork) {
         l.Draw(6);
         l.EndQuery(pool, 0);
     });
-    // Roadmap 1.8: the raw view returns the same counters, in PipelineStats field order.
+    // The raw view returns the same counters, in PipelineStats field order.
     const std::vector<uint64_t> raw = d.ResolveQueryPool(pool);
     ASSERT_EQ(raw.size(), 5u);
     EXPECT_EQ(raw[0], 6u);
@@ -442,7 +442,7 @@ TEST(SoftwareBackend, CustomComputeProgramWritesAStorageBuffer) {
     UnsetEnv("TITAN_SW_COMPUTE");
 }
 
-// ---- internal-resolution rendering ------------------------------------------------------------------------------
+// internal-resolution rendering
 namespace {
     // A window that records what the swapchain hands it.
     class FakeWindow final : public NativeWindow {
@@ -525,7 +525,7 @@ TEST(SoftwareBackend, CpuUpscaleKeepsFlatColoursExact) {
     for (const uint32_t v : dst) EXPECT_EQ(v, 0x80402010u);
 }
 
-// Roadmap 1.12: batching across instances must not change the image. Blending makes order visible.
+// Batching across instances must not change the image. Blending makes order visible.
 TEST(SoftwareBackend, InstancesDrawTheSameAsSeparateDraws) {
     SoftwareFixture f;
     const auto pipeline = f.FlatPipeline(true);
@@ -543,7 +543,7 @@ TEST(SoftwareBackend, InstancesDrawTheSameAsSeparateDraws) {
     EXPECT_EQ(SoftwareFixture::Px(instanced, 32, 32)[1], 200);
 }
 
-// Roadmap 1.6: a depth-only pass must run a fragment shader that discards (alpha-tested shadows).
+// A depth-only pass must run a fragment shader that discards (alpha-tested shadows).
 TEST(SoftwareBackend, DepthOnlyPassHonoursDiscard) {
     using namespace Software;
     RegisterProgram("test_cutout", FragmentProgram{[](const ResourceAccess&, const FragmentInput& in, FragmentOutput& out) {

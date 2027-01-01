@@ -32,6 +32,7 @@ namespace rhi {
             if (s == "texture") return ShaderPack::Kind::Texture;
             if (s == "depth") return ShaderPack::Kind::Depth;
             if (s == "sampler") return ShaderPack::Kind::Sampler;
+            if (s == "image") return ShaderPack::Kind::StorageTexture;
             Fail("unknown resource kind '" + s + "'");
         }
 
@@ -43,7 +44,8 @@ namespace rhi {
     ShaderPack ShaderPack::Parse(std::span<const std::byte> bytes) {
         const std::string_view all(reinterpret_cast<const char*>(bytes.data()), bytes.size());
         const size_t end = all.find("\nend\n");
-        if (!all.starts_with("RSHADER 1\n") || end == std::string_view::npos) Fail("not an RSHADER 1 file");
+        const bool known = all.starts_with("RSHADER 1\n") || all.starts_with("RSHADER 2\n");
+        if (!known || end == std::string_view::npos) Fail("not an RSHADER 1 or 2 file");
         const std::string_view body = all.substr(end + 5);
 
         ShaderPack pack;
@@ -64,6 +66,29 @@ namespace rhi {
                 if (Has(stages, 'f')) r.stages = r.stages | ShaderStage::Fragment;
                 if (Has(stages, 'c')) r.stages = r.stages | ShaderStage::Compute;
                 pack.resources.push_back(std::move(r));
+            } else if (tag == "dim") {
+                uint32_t set = 0, binding = 0;
+                std::string dim;
+                in >> set >> binding >> dim;
+                const auto found = std::ranges::find_if(pack.resources, [&](const Resource& r) { return r.set == set && r.binding == binding; });
+                if (!in || found == pack.resources.end()) Fail("bad line: " + line);
+                if (dim == "2darray") found->viewDimension = TextureViewDimension::D2Array;
+                else if (dim == "cube") found->viewDimension = TextureViewDimension::Cube;
+                else if (dim == "3d") found->viewDimension = TextureViewDimension::D3;
+                else Fail("bad line: " + line);
+            } else if (tag == "count" || tag == "format") {
+                uint32_t set = 0, binding = 0;
+                std::string value;
+                in >> set >> binding >> value;
+                const auto found = std::ranges::find_if(pack.resources, [&](const Resource& r) { return r.set == set && r.binding == binding; });
+                if (!in || found == pack.resources.end()) Fail("bad line: " + line);
+                if (tag == "count") {
+                    std::istringstream number(value);
+                    if (!(number >> found->count) || found->count > 1024) Fail("bad line: " + line);
+                } else if (value == "rgba8") found->storageFormat = Format::RGBA8Unorm;
+                else if (value == "rgba16f") found->storageFormat = Format::RGBA16Float;
+                else if (value == "rgba32f") found->storageFormat = Format::RGBA32Float;
+                else Fail("bad line: " + line);
             } else if (tag == "vin") {
                 VertexInput v;
                 std::string format;
@@ -98,7 +123,7 @@ namespace rhi {
         return nullptr;
     }
 
-    // RHI-S4: the no-tear layout contract. Byte-exact on the fields that bind groups, pipelines
+    // The no-tear layout contract. Byte-exact on the fields that bind groups, pipelines
     // and the push-constant block were built from; deliberately blind to the blob bytes.
     bool ShaderPack::LayoutCompatible(const ShaderPack& newer) const {
         if (pushSize != newer.pushSize || IsCompute() != newer.IsCompute()) return false;
@@ -107,7 +132,8 @@ namespace rhi {
             const Resource& a = resources[i];
             const Resource& b = newer.resources[i];
             if (a.set != b.set || a.binding != b.binding || a.kind != b.kind ||
-                a.stages != b.stages || a.name != b.name) return false;
+                a.stages != b.stages || a.name != b.name || a.viewDimension != b.viewDimension || a.count != b.count
+                || a.storageFormat != b.storageFormat) return false;
         }
         for (size_t i = 0; i < vertexInputs.size(); ++i) {
             const VertexInput& a = vertexInputs[i];
@@ -117,7 +143,7 @@ namespace rhi {
         return true;
     }
 
-    // The backend-target selection Load and Reload share (S4): which pack flavor this device runs.
+    // The backend-target selection Load and Reload share: which pack flavor this device runs.
     void SelectTarget(GraphicsAPI api, bool openglES, std::string& target, ShaderLanguage& language) {
         switch (api) {
             case GraphicsAPI::None:
@@ -130,11 +156,12 @@ namespace rhi {
                 target = openglES ? "glsl300es" : "glsl330";
                 language = openglES ? ShaderLanguage::GLSL_ES : ShaderLanguage::GLSL;
                 break;
+            case GraphicsAPI::WebGL1: target = "glsl100es"; language = ShaderLanguage::GLSL_ES; break;
             default: Fail("this backend cannot run .rshader packs");
         }
     }
 
-    // The device-object build Load and Reload share (S4): shaders, bind layouts and the pipeline
+    // The device-object build Load and Reload share: shaders, bind layouts and the pipeline
     // layout for `pack`. Every failure throws BEFORE the caller swaps anything, which is what
     // keeps a reload tear-free.
     void BuildDeviceObjects(IDevice& device, const ShaderPack& pack, const ShaderLoadOptions& options,
@@ -188,12 +215,21 @@ namespace rhi {
                 BindingDesc b;
                 b.binding = r.binding;
                 b.visibility = r.stages;
+                b.viewDimension = r.viewDimension;
+                b.count = r.count;
+                if (r.count == 0) { // unsized in the shader: a bindless table
+                    if (!device.GetCaps().bindless) Fail("'" + r.name + "' needs bindless textures (caps.bindless)");
+                    b.count = options.bindlessCapacity;
+                    b.variableCount = b.partiallyBound = b.updateAfterBind = true;
+                }
+                b.storageFormat = r.storageFormat;
                 switch (r.kind) {
                     case ShaderPack::Kind::Uniform: b.type = BindingType::UniformBuffer; break;
                     case ShaderPack::Kind::Storage: b.type = BindingType::StorageBuffer; break;
                     case ShaderPack::Kind::Texture: b.type = BindingType::SampledTexture; break;
                     case ShaderPack::Kind::Depth: b.type = BindingType::SampledTexture; b.sampleType = TextureSampleType::Depth; break;
                     case ShaderPack::Kind::Sampler: b.type = BindingType::Sampler; break;
+                    case ShaderPack::Kind::StorageTexture: b.type = BindingType::StorageTexture; break;
                 }
                 b.dynamicOffset = std::ranges::find(options.dynamicBuffers, r.name) != options.dynamicBuffers.end();
                 desc.bindings.push_back(b);
@@ -224,7 +260,7 @@ namespace rhi {
         return Load(device, std::as_bytes(std::span(data.data(), data.size())), options);
     }
 
-    // RHI-S4: the editor hot-reload road. Parse -> layout check -> build the new device objects
+    // The editor hot-reload road. Parse -> layout check -> build the new device objects
     // (any throw above leaves *this untouched) -> swap handles -> destroy the old objects last,
     // so no frame ever observes a half-swapped program.
     void ShaderProgram::Reload(std::span<const std::byte> bytes, const ShaderLoadOptions& options) {

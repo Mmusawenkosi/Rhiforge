@@ -4,7 +4,7 @@
 // D3D11 has flat per-stage binding tables (b / t / s / u slots) and no register spaces, while the
 // RHI's binding model - and the HLSL 5.1 files the D3D12 backend compiles - are (set, binding)
 // addressed: `register(b0, space1)`. This header is the bridge, pure and OS-independent so it is
-// unit-tested everywhere (D3D11BindingPlanTests):
+// unit-tested everywhere (D3D11Tests):
 //
 //   * PlanBindings        walks a pipeline layout in (set, binding) order and hands every binding
 //                         a flat slot in its D3D11 class (cbuffer / SRV / UAV / sampler), checking

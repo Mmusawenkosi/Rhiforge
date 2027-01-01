@@ -30,7 +30,7 @@
 //
 // Honest scope: written against the documented D3D11 contract but, like the D3D12 backend when
 // it landed, not yet run on real drivers from the environment it was authored in. The pure parts
-// (conversion tables, slot plan, HLSL remap) have unit tests; D3D11SmokeTests covers the device.
+// (conversion tables, slot plan, HLSL remap) have unit tests; D3D11Tests covers the device.
 
 #include "RHI/Caps.hpp"
 #include "RHI/Device.hpp"
@@ -117,7 +117,7 @@ namespace rhi::Dx11 {
         uint32_t FramesInFlight() const override { return 3; }
         uint64_t FrameIndex() const override { return m_frameIndex; }
 
-        // ---- backend-private surface (the .cpp files of this directory) ------------------------
+        // backend-private surface (the .cpp files of this directory)
         DeviceImpl& Impl() { return *m_impl; }
         const DeviceImpl& Impl() const { return *m_impl; }
         void MarkDeviceLost() { m_deviceLost = true; }

@@ -67,7 +67,7 @@ namespace rhi::VK {
         GpuInfo info;
         info.api = GraphicsAPI::Vulkan;
 
-        // ---- identity ------------------------------------------------------------------
+        // identity
         auto propsChain = pd.getProperties2<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceVulkan11Properties, vk::PhysicalDeviceVulkan12Properties>();
         const vk::PhysicalDeviceProperties& props = propsChain.get<vk::PhysicalDeviceProperties2>().properties;
         const auto& p11 = propsChain.get<vk::PhysicalDeviceVulkan11Properties>();
@@ -85,7 +85,7 @@ namespace rhi::VK {
             info.driver += ")";
         }
 
-        // ---- properties / limits ---------------------------------------------------------
+        // properties / limits
         {
             GpuPropertyGroup g{"Device", {}};
             auto add = [&](const char* k, const std::string& v) { g.items.emplace_back(k, v); };
@@ -146,7 +146,7 @@ namespace rhi::VK {
             info.propertyGroups.push_back(std::move(g));
         }
 
-        // ---- features: every flag, supported or not --------------------------------------------
+        // features: every flag, supported or not
         const std::set<std::string> enabled(ctx.GetEnabledFeatures().begin(), ctx.GetEnabledFeatures().end());
         auto chain = pd.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features, vk::PhysicalDeviceVulkan12Features, vk::PhysicalDeviceVulkan13Features>();
         const vk::PhysicalDeviceFeatures& f10 = chain.get<vk::PhysicalDeviceFeatures2>().features;
@@ -237,7 +237,7 @@ namespace rhi::VK {
 #endif
 #undef RHI_VKF
 
-        // ---- MSAA: which sample counts work for colour AND depth framebuffers --------------------
+        // MSAA: which sample counts work for colour AND depth framebuffers
         {
             auto* g = newGroup("Framebuffer sample counts (MSAA)");
             const vk::SampleCountFlags both = lim.framebufferColorSampleCounts & lim.framebufferDepthSampleCounts;
@@ -250,7 +250,7 @@ namespace rhi::VK {
             }
         }
 
-        // ---- presentation ------------------------------------------------------------------------
+        // presentation
         if (haveSurface) {
             auto* g = newGroup("Present modes (this surface)");
             const auto modes = pd.getSurfacePresentModesKHR(*ctx.GetSurface());
@@ -272,7 +272,7 @@ namespace rhi::VK {
             info.propertyGroups.push_back(std::move(sg));
         }
 
-        // ---- extensions ---------------------------------------------------------------------------
+        // extensions
         std::set<std::string> available;
         for (const auto& e : pd.enumerateDeviceExtensionProperties()) available.insert(e.extensionName.data());
         const std::set<std::string> enabledExt(ctx.GetEnabledDeviceExtensions().begin(), ctx.GetEnabledDeviceExtensions().end());

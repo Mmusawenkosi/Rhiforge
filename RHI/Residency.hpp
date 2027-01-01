@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// Phase 3: texture residency planning (PURE logic — unit-tested, no device behind it).
+// Texture residency planning (PURE logic — unit-tested, no device behind it).
 //
 // The renderer tracks the textures that stream in after creation. Per frame it hands the
 // tracked list plus the device's VRAM budget to PlanResidency and applies the returned

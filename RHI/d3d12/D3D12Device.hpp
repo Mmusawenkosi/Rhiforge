@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// Phase 4: the D3D12 RHI backend (Windows-only — the platform branch lives in the .cpp files
+// The D3D12 RHI backend (Windows-only — the platform branch lives in the .cpp files
 // and the CMake gating; on other platforms the factory never calls it). The backend follows the
 // repo's backend pattern (see RHI/vulkan, RHI/webgpu): IDevice on generational handle pools, an
 // ISwapchain over the window's native surface, an ICommandList over the API's native encoder,
@@ -220,7 +220,7 @@ namespace rhi::Dx12 {
         uint32_t FramesInFlight() const override { return 3; }
         uint64_t FrameIndex() const override { return m_frameIndex; }
 
-        // ---- backend-private surface (the .cpp files of this directory) ------------------------
+        // backend-private surface (the .cpp files of this directory)
         DeviceImpl& Impl() { return *m_impl; }
         BufferRec* Buffer(BufferHandle h) { return h.IsValid() && m_buffers.Contains(h) ? m_buffers.Get(h) : nullptr; }
         TextureRec* Texture(TextureHandle h) { return h.IsValid() && m_textures.Contains(h) ? m_textures.Get(h) : nullptr; }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// Phase 4: the D3D12 ICommandList (see D3D12Device.hpp for the backend's scope notes). The list
+// The D3D12 ICommandList (see D3D12Device.hpp for the backend's scope notes). The list
 // owns a command allocator (the MT recording contract: any thread may record its own list) and
 // wraps one ID3D12GraphicsCommandList; Submit closes and executes it.
 

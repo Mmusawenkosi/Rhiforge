@@ -29,14 +29,6 @@
 
 namespace rhi::shaderc {
     namespace {
-        std::string DefaultPython() {
-#if defined(_WIN32)
-            return "python";
-#else
-            return "python3";
-#endif
-        }
-
         std::string EnvOr(const char* name, const std::string& fallback) {
             const auto value = rhi::detail::EnvValue(name);
             return value && !value->empty() ? *value : fallback;
@@ -46,7 +38,7 @@ namespace rhi::shaderc {
             static uint32_t counter = 0;
             const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count() & 0xFFFFFFu;
             return std::filesystem::temp_directory_path() /
-                   ("rhi_shaderc_" + std::to_string(stamp) + "_" + std::to_string(counter++) + ".rshader");
+                   ("rhi_slangc_" + std::to_string(stamp) + "_" + std::to_string(counter++) + ".rshader");
         }
     }
 
@@ -90,7 +82,7 @@ namespace rhi::shaderc {
             std::string program = args.front();
             for (char& c : program) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
             if (program.ends_with(".bat") || program.ends_with(".cmd")) {
-                output = "refusing to run a batch file as the Python interpreter: " + args.front();
+                output = "refusing to run a batch file as the shader compiler: " + args.front();
                 return false;
             }
             std::string command;
@@ -170,39 +162,26 @@ namespace rhi::shaderc {
     }
 
     namespace detail {
-        bool RunShadercTool(const CompileRequest& request, const std::string& outputTempPath,
-                            std::string& error) {
-            const std::string python = !request.pythonPath.empty()
-                                           ? request.pythonPath
-                                           : EnvOr("TITAN_RHI_PYTHON", DefaultPython());
-            const std::string shaderc = !request.shadercPyPath.empty()
-                                            ? request.shadercPyPath
-                                            : EnvOr("TITAN_RHI_SHADERC_PY", "rhi_shaderc.py");
-            std::vector<std::string> args = {python, shaderc, request.sourcePath, "-o", outputTempPath,
+        bool RunCompiler(const CompileRequest& request, const std::string& outputTempPath,
+                         std::string& error) {
+            const std::string compiler = !request.compilerPath.empty() ? request.compilerPath
+                                                                       : EnvOr("TITAN_RHI_SLANGC", "rhi_slangc");
+            std::vector<std::string> args = {compiler, request.sourcePath, "-o", outputTempPath,
                                              "--vert", request.vertEntry, "--frag", request.fragEntry};
             for (const std::string& define : request.defines) args.insert(args.end(), {"-D", define});
             for (const std::string& include : request.includes) args.insert(args.end(), {"-I", include});
-            if (!request.slangcPath.empty()) {
-                args.insert(args.end(), {"--slangc", request.slangcPath});
-            } else if (const auto slangc = rhi::detail::EnvValue("TITAN_SLANGC"); slangc && !slangc->empty()) {
-                args.insert(args.end(), {"--slangc", *slangc});
-            }
-            if (!request.spirvCrossPath.empty()) {
-                args.insert(args.end(), {"--spirv-cross", request.spirvCrossPath});
-            } else if (const auto cross = rhi::detail::EnvValue("TITAN_SPIRV_CROSS"); cross && !cross->empty()) {
-                args.insert(args.end(), {"--spirv-cross", *cross});
-            }
 
             std::string output;
             int status = 0;
             if (!RunProcess(args, output, status)) {
-                error = output.empty() ? "cannot run the shader compiler: " + python : output;
+                error = output.empty() ? "cannot run the shader compiler: " + compiler : output;
                 return false;
             }
             if (status != 0) {
-                error = output.empty() ? ("rhi_shaderc failed (" + std::to_string(status) + ")") : output;
+                error = output.empty() ? ("rhi_slangc failed (" + std::to_string(status) + ")") : output;
                 return false;
             }
+            if (!output.empty()) RHI_LOG_WARN("RHI shader compiler: {}", output);
             return true;
         }
     }
@@ -216,9 +195,9 @@ namespace rhi::shaderc {
         } cleanup{temp};
 
         std::string error;
-        if (!detail::RunShadercTool(request, temp.string(), error)) {
+        if (!detail::RunCompiler(request, temp.string(), error)) {
             out.error = error;
-            RHI_LOG_ERROR("RHI shaderc: {}", out.error);
+            RHI_LOG_ERROR("RHI shader compiler: {}", out.error);
             return out;
         }
         std::ifstream file(temp, std::ios::binary | std::ios::ate);

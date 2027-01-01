@@ -91,7 +91,7 @@ namespace rhi::Software {
             int32_t baseVertex = 0;
         };
 
-        // ---- command handlers (SwExecutor.cpp) ----
+        // command handlers (SwExecutor.cpp)
         void Handle(const CmdBeginRenderPass&);
         void Handle(const CmdEndRenderPass&);
         void Handle(const CmdSetPipeline&);
@@ -131,7 +131,7 @@ namespace rhi::Software {
         void RunDispatch(uint32_t x, uint32_t y, uint32_t z);
         void AddQueryStats(const PipelineStats& add);
 
-        // ---- draws (SwDraw.cpp) ----
+        // draws (SwDraw.cpp)
         void DoDraw(const DrawParams& params);
 
         SwPools& m_pools;

@@ -1,19 +1,240 @@
-// Real D3D12 device without a window (the WARP software adapter on hosted runners). No shaders:
-// copies only, which is enough to check upload ordering against the debug layer.
+// SPDX-License-Identifier: Apache-2.0
+// Direct3D 12 tests. The conversion, descriptor and state-tracking tests are pure C++ and run
+// on every OS. The device smoke tests need the D3D12 backend (WARP when there is no GPU).
+
+#include <gtest/gtest.h>
+#include "RHI/d3d12/D3D12Convert.hpp"
+#include "RHI/d3d12/D3D12Descriptors.hpp"
+#include "RHI/d3d12/D3D12StateTracker.hpp"
+
+#if RHI_HAS_D3D12
+#define NOMINMAX
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
-
-#define NOMINMAX
 #include <d3d12.h>
 #include <wrl/client.h>
-
-#include <gtest/gtest.h>
-
 #include "RHI/d3d12/D3D12Device.hpp"
+#include "RHI/Env.hpp"
+#endif
+
+// ---- Conversion tables ----
+namespace convert {
+
+using namespace rhi;
+using D3D12Abi::kFormatR8Unorm;
+using D3D12Abi::kFormatRG8Unorm;
+
+TEST(D3D12Convert, ColorFormats) {
+    EXPECT_EQ(ToDxgiFormat(Format::R8Unorm), kFormatR8Unorm);
+    EXPECT_EQ(ToDxgiFormat(Format::RG8Unorm), kFormatRG8Unorm);
+    EXPECT_EQ(ToDxgiFormat(Format::RGBA16Float), D3D12Abi::kFormatR16G16B16A16Float);
+    EXPECT_EQ(ToDxgiFormat(Format::RGBA32Float), D3D12Abi::kFormatR32G32B32A32Float);
+    EXPECT_EQ(ToDxgiFormat(Format::Depth32Float), D3D12Abi::kFormatD32Float);
+    EXPECT_EQ(ToDxgiFormat(Format::RGB10A2Unorm), D3D12Abi::kFormatR10G10B10A2Unorm); // 24: DXGI_FORMAT_R10G10B10A2_UNORM
+    EXPECT_EQ(ToDxgiFormat(Format::Depth24Stencil8), D3D12Abi::kFormatD24UnormS8Uint);
+    EXPECT_EQ(ToDxgiFormat(Format::BC1RGBAUnorm), D3D12Abi::kFormatBC1Unorm);
+    EXPECT_EQ(ToDxgiFormat(Format::BC7RGBAUnorm), D3D12Abi::kFormatBC7Unorm);
+    EXPECT_EQ(ToDxgiFormat(Format::Undefined), D3D12Abi::kFormatUnknown);
+}
+
+TEST(D3D12Convert, SrgbSamplesAsIs) {
+    // The as-is color regime shared with GL and WebGPU: the Srgb spellings collapse onto their
+    // UNORM DXGI twins (decode-on-sample without re-encode darkened the GL/WebGPU frames — see
+    // GLConvert / WgpuConvert), and the back buffer is BGRA8 (FLIP_DISCARD) with
+    // IsSrgbEncoded() == false.
+    EXPECT_EQ(ToDxgiFormat(Format::RGBA8Srgb), kDxgiFormatRGBA8Unorm);
+    EXPECT_EQ(ToDxgiFormat(Format::RGBA8Unorm), kDxgiFormatRGBA8Unorm);
+    EXPECT_EQ(ToDxgiFormat(Format::BGRA8Srgb), kDxgiFormatB8G8R8A8Unorm);
+    EXPECT_EQ(ToDxgiFormat(Format::BGRA8Unorm), kDxgiFormatB8G8R8A8Unorm);
+    EXPECT_NE(ToDxgiFormat(Format::RGBA8Unorm), ToDxgiFormat(Format::BGRA8Unorm)); // R8G8B8A8 vs B8G8R8A8
+}
+
+TEST(D3D12Convert, PipelineStateTables) {
+    EXPECT_EQ(ToD3D12Compare(CompareOp::Less), D3D12Abi::kCmpLess);
+    EXPECT_EQ(ToD3D12Compare(CompareOp::GreaterEqual), D3D12Abi::kCmpGreaterEqual);
+    EXPECT_EQ(ToD3D12Compare(CompareOp::Always), D3D12Abi::kCmpAlways);
+    EXPECT_EQ(ToD3D12StencilOp(StencilOp::IncrementClamp), D3D12Abi::kStencilIncrSaturate);
+    EXPECT_EQ(ToD3D12StencilOp(StencilOp::IncrementWrap), D3D12Abi::kStencilIncr);
+    EXPECT_EQ(ToD3D12Blend(BlendFactor::OneMinusSrcAlpha), D3D12Abi::kBlendInvSrcAlpha);
+    EXPECT_EQ(ToD3D12Blend(BlendFactor::SrcAlpha), D3D12Abi::kBlendSrcAlpha);
+    EXPECT_EQ(ToD3D12BlendOp(BlendOp::ReverseSubtract), D3D12Abi::kBlendOpRevSubtract);
+    EXPECT_EQ(ToD3D12Address(AddressMode::Repeat), D3D12Abi::kAddressWrap);
+    EXPECT_EQ(ToD3D12Address(AddressMode::ClampToEdge), D3D12Abi::kAddressClamp);
+}
+
+TEST(D3D12Convert, SamplerFilters) {
+    // The SceneLayouts sampler: Linear mag + min + mip → MIN_MAG_MIP_LINEAR; the pixel-art one
+    // is Nearest-everything → MIN_MAG_MIP_POINT; min/mip Linear + mip Nearest → the atlas filter.
+    EXPECT_EQ(ToD3D12Filter(FilterMode::Linear, FilterMode::Linear, FilterMode::Linear, false), D3D12Abi::kFilterMinMagMipLinear);
+    EXPECT_EQ(ToD3D12Filter(FilterMode::Nearest, FilterMode::Nearest, FilterMode::Nearest, false), D3D12Abi::kFilterMinMagMipPoint);
+    EXPECT_EQ(ToD3D12Filter(FilterMode::Linear, FilterMode::Linear, FilterMode::Nearest, false), D3D12Abi::kFilterMinMagLinearMipPoint);
+    EXPECT_EQ(ToD3D12Filter(FilterMode::Linear, FilterMode::Linear, FilterMode::Linear, true), D3D12Abi::kFilterAnisotropic);
+    // the scene sampler: nearest magnification, linear minification + mips = MIN_LINEAR_MAG_POINT_MIP_LINEAR
+    EXPECT_EQ(ToD3D12Filter(FilterMode::Linear, FilterMode::Nearest, FilterMode::Linear, false), 0x11u);
+    EXPECT_EQ(ToD3D12Blend(BlendFactor::DstAlpha), 7u);
+    EXPECT_EQ(ToD3D12Blend(BlendFactor::DstColor), 9u);
+}
+
+TEST(D3D12Convert, TopologyAndVertex) {
+    EXPECT_EQ(ToD3D12Topology(PrimitiveTopology::TriangleList), D3D12Abi::kTopoTriangleList);
+    EXPECT_EQ(ToD3D12Topology(PrimitiveTopology::TriangleStrip), D3D12Abi::kTopoTriangleStrip);
+    EXPECT_EQ(ToD3D12TopologyType(PrimitiveTopology::TriangleStrip), D3D12Abi::kTopoTriangle);
+    EXPECT_EQ(ToD3D12TopologyType(PrimitiveTopology::LineList), D3D12Abi::kTopoLine);
+    EXPECT_EQ(ToD3D12InputStep(VertexStep::PerInstance), D3D12Abi::kInputPerInstance);
+    EXPECT_EQ(ToD3D12InputStep(VertexStep::PerVertex), D3D12Abi::kInputPerVertex);
+    // The input-slot formats: float 1/2/3/4, uint32, unorm8x4.
+    EXPECT_EQ(ToDxgiVertexFormat(VertexFormat::Float32), 41);         // R32_FLOAT
+    EXPECT_EQ(ToDxgiVertexFormat(VertexFormat::Float32x2), 16);       // R32G32_FLOAT
+    EXPECT_EQ(ToDxgiVertexFormat(VertexFormat::Float32x3), 6);        // R32G32B32_FLOAT (27 is R8G8B8A8_TYPELESS)
+    EXPECT_EQ(ToDxgiVertexFormat(VertexFormat::Float32x4), D3D12Abi::kFormatR32G32B32A32Float);
+    EXPECT_EQ(ToDxgiVertexFormat(VertexFormat::UInt32), 42);          // R32_UINT
+    EXPECT_EQ(ToDxgiVertexFormat(VertexFormat::Unorm8x4), 28);        // R8G8B8A8_UNORM
+}
+
+TEST(D3D12Convert, ShaderVisibility) {
+    // Root-parameter visibility: vertex / pixel / all (the RHI's portable split).
+    EXPECT_EQ(ToD3D12ShaderVisibility(ShaderStage::Vertex), 1);        // D3D12_SHADER_VISIBILITY_VERTEX
+    EXPECT_EQ(ToD3D12ShaderVisibility(ShaderStage::Fragment), 5);      // D3D12_SHADER_VISIBILITY_PIXEL
+    EXPECT_EQ(ToD3D12ShaderVisibility(ShaderStage::Vertex | ShaderStage::Fragment), 0); // All
+    EXPECT_EQ(ToD3D12ShaderVisibility(ShaderStage::Compute), 0);
+}
+
+} // namespace convert
+
+// ---- Descriptor allocation ----
+namespace descriptors {
+
+namespace {
+    using namespace rhi::Dx12;
+
+    TEST(D3D12Descriptors, ExhaustionFailsInsteadOfWrapping) {
+        DescriptorAllocator a(1, 4);
+        EXPECT_EQ(a.Allocate(), 1u);
+        EXPECT_EQ(a.Allocate(), 2u);
+        EXPECT_EQ(a.Allocate(), 3u);
+        EXPECT_FALSE(a.Allocate());
+        a.Free(2);
+        EXPECT_EQ(a.Allocate(), 2u);
+    }
+
+    TEST(D3D12Descriptors, ChurnDoesNotLeak) {
+        DescriptorAllocator a(1, 4096);
+        for (int i = 0; i < 10000; ++i) {
+            const auto one = a.Allocate();
+            const auto mips = a.Allocate(12);
+            ASSERT_TRUE(one && mips);
+            a.Free(*one);
+            a.Free(*mips, 12);
+        }
+        EXPECT_EQ(a.Used(), 0u);
+        EXPECT_TRUE(a.Allocate(4095));
+    }
+
+    TEST(D3D12Descriptors, FreedNeighboursCoalesce) {
+        DescriptorAllocator a(0, 9);
+        const auto x = a.Allocate(3), y = a.Allocate(3), z = a.Allocate(3);
+        ASSERT_TRUE(x && y && z);
+        a.Free(*x, 3);
+        a.Free(*z, 3);
+        EXPECT_FALSE(a.Allocate(6));
+        a.Free(*y, 3);
+        EXPECT_EQ(a.Allocate(9), 0u);
+    }
+
+    TEST(D3D12Descriptors, RingNeverWrapsAndReportsOnce) {
+        DescriptorRing r;
+        r.Init(3);
+        EXPECT_EQ(r.Allocate(), 1u);
+        EXPECT_EQ(r.Allocate(), 2u);
+        EXPECT_FALSE(r.Allocate());
+        EXPECT_TRUE(r.ShouldReport());
+        EXPECT_FALSE(r.ShouldReport());
+        r.Reset();
+        EXPECT_EQ(r.Allocate(), 1u);
+    }
+}
+
+} // namespace descriptors
+
+// ---- Resource state tracking ----
+namespace state_tracker {
+
+namespace {
+    using rhi::TextureHandle;
+    using rhi::Dx12::ListStateTracker;
+
+    constexpr uint32_t kCommon = 0, kTarget = 1, kSample = 2, kCopy = 3;
+    const TextureHandle kTex = TextureHandle::Make(1, 1);
+
+    TEST(D3D12StateTracker, FirstUseIsResolvedAtSubmitAgainstTheRealState) {
+        ListStateTracker list;
+        uint32_t global = kCommon;
+        EXPECT_FALSE(list.Require(kTex, kCopy));
+        global = kSample; // an upload reached the queue after recording
+        const auto barriers = list.Resolve([&](TextureHandle) { return &global; });
+        ASSERT_EQ(barriers.size(), 1u);
+        EXPECT_EQ(barriers[0].before, kSample);
+        EXPECT_EQ(barriers[0].after, kCopy);
+        EXPECT_EQ(global, kCopy);
+    }
+
+    TEST(D3D12StateTracker, LaterChangesAreRecordedByTheListItself) {
+        ListStateTracker list;
+        EXPECT_FALSE(list.Require(kTex, kTarget));
+        EXPECT_FALSE(list.Require(kTex, kTarget));
+        const auto before = list.Require(kTex, kSample);
+        ASSERT_TRUE(before);
+        EXPECT_EQ(*before, kTarget);
+        EXPECT_EQ(list.Current(kTex), kSample);
+    }
+
+    TEST(D3D12StateTracker, SubmitOrderNotRecordingOrderDecides) {
+        ListStateTracker first, second;
+        first.Require(kTex, kTarget);
+        second.Require(kTex, kCopy);
+        uint32_t global = kCommon;
+        const auto global_of = [&](TextureHandle) { return &global; };
+        EXPECT_EQ(second.Resolve(global_of).at(0).before, kCommon);
+        EXPECT_EQ(first.Resolve(global_of).at(0).before, kCopy);
+        EXPECT_EQ(global, kTarget);
+    }
+
+    TEST(D3D12StateTracker, DestroyedTexturesAndResubmitsProduceNothing) {
+        ListStateTracker list;
+        list.Require(kTex, kCopy);
+        EXPECT_TRUE(list.Resolve([](TextureHandle) -> uint32_t* { return nullptr; }).empty());
+        EXPECT_FALSE(list.Current(kTex));
+    }
+
+    TEST(D3D12StateTracker, BuffersAreTrackedLikeTextures) {
+        using rhi::BufferHandle;
+        using rhi::Dx12::BufferStateTracker;
+        const BufferHandle buffer = BufferHandle::Make(3, 1);
+        BufferStateTracker compute, graphics;
+        compute.Require(buffer, kSample);        // first use: a UAV write in the compute list
+        compute.Require(buffer, kTarget);
+        graphics.Require(buffer, kCopy);         // the graphics list copies it afterwards
+        uint32_t global = kCommon;
+        const auto stateOf = [&](BufferHandle) { return &global; };
+        EXPECT_EQ(compute.Resolve(stateOf).at(0).after, kSample);
+        EXPECT_EQ(global, kTarget);
+        const auto fix = graphics.Resolve(stateOf);
+        ASSERT_EQ(fix.size(), 1u);
+        EXPECT_EQ(fix[0].before, kTarget); // where the compute list left it
+        EXPECT_EQ(fix[0].after, kCopy);
+    }
+}
+
+} // namespace state_tracker
+
+#if RHI_HAS_D3D12
+
+// ---- Device smoke tests ----
+namespace smoke {
 
 namespace {
     using namespace rhi;
@@ -27,12 +248,12 @@ namespace {
 
         void SetUp() override {
             device = std::make_unique<Dx12::D3D12Device>(DeviceConfig{}, nullptr);
-            if (const char* expected = std::getenv("TITAN_EXPECT_DEVICE"); expected && *expected) {
+            if (const auto expected = rhi::detail::EnvValue("TITAN_EXPECT_DEVICE"); expected && !expected->empty()) {
                 const std::string name = device->GetGpuInfo().deviceName;
-                ASSERT_NE(name.find(expected), std::string::npos) << "TITAN_EXPECT_DEVICE=" << expected << " but got " << name;
+                ASSERT_NE(name.find(*expected), std::string::npos) << "TITAN_EXPECT_DEVICE=" << *expected << " but got " << name;
             }
             if (!device->HasDebugLayer()) {
-                if (std::getenv("TITAN_D3D12_REQUIRE_DEBUG")) FAIL() << "install the Windows Graphics Tools feature";
+                if (rhi::detail::EnvValue("TITAN_D3D12_REQUIRE_DEBUG")) FAIL() << "install the Windows Graphics Tools feature";
                 GTEST_SKIP() << "no D3D12 debug layer (Windows optional feature 'Graphics Tools'): nothing to validate with";
             }
         }
@@ -473,7 +694,7 @@ namespace {
         EXPECT_TRUE(device->IsDeviceLost());
     }
 
-    // ---- roadmap 1A: descriptor slots and deferred release --------------------------------------
+    // roadmap 1A: descriptor slots and deferred release
     TextureDesc SmallTexture(Format format, TextureUsage usage) {
         TextureDesc td;
         td.width = 4;
@@ -560,3 +781,7 @@ namespace {
         EXPECT_EQ(device->DebugErrorCount(), 0u);
     }
 }
+
+} // namespace smoke
+
+#endif // RHI_HAS_D3D12

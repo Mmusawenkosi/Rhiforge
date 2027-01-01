@@ -7,6 +7,7 @@
 
 #include "RHI/Descriptors.hpp"
 #include "RHI/GraphicsAPI.hpp"
+#include "RHI/Log.hpp"
 
 namespace rhi {
     // What the escape hatch hands out. Only the fields of the running backend are set:
@@ -26,7 +27,7 @@ namespace rhi {
     // while recording. A texture that has been a render target cannot be sampled yet (render-to-texture arrives
     // with the render graph). Exactly ONE list per frame may render into the swapchain's back buffer.
     //
-    // The MT recording contract (M0): a command list may be RECORDED on any thread. IDevice::
+    // The MT recording contract: a command list may be RECORDED on any thread. IDevice::
     // CreateCommandList is thread-safe (Vulkan keeps one command pool per recording thread; GL
     // records a replayable stream; WebGPU's wgpu-native objects are internally synchronized, its
     // Dawn / browser flavors record on the render thread), and one list belongs to one thread at
@@ -48,7 +49,7 @@ namespace rhi {
         virtual void SetViewport(const Viewport& viewport) = 0;
         virtual void SetScissor(const Rect2D& rect) = 0;
 
-        // Stencil (M0): the reference value the stencil test compares against (both faces).
+        // Stencil: the reference value the stencil test compares against (both faces).
         // Inside a render pass only; takes effect for the current pipeline's stencil state.
         // Validation refuses it when the pass has no depth attachment with stencil bits.
         virtual void SetStencilReference(uint32_t reference) = 0;
@@ -66,26 +67,29 @@ namespace rhi {
         // on Vulkan / WebGPU; plain DrawIndexed has no such constraint).
         virtual void DrawIndirect(BufferHandle argsBuffer, uint64_t offset = 0) = 0;
         virtual void DrawIndexedIndirect(BufferHandle argsBuffer, uint64_t offset = 0) = 0;
-        // Phase 2: indirect with a DEVICE-side count (caps.indirectCount). maxDraws is the args
+        // Indirect with a DEVICE-side count (caps.indirectCount). maxDraws is the args
         // array's capacity; countBuffer/countOffset names one uint32 the GPU reads at draw time
         // (a compute cull pass writes it — no host round trip, no overdraw beyond maxDraws).
         // Backends without the feature no-op (the renderer must gate on caps).
         virtual void DrawIndirectCount(BufferHandle argsBuffer, BufferHandle countBuffer,
                                        uint32_t maxDraws, uint64_t argsOffset = 0, uint64_t countOffset = 0) {
             (void)argsBuffer; (void)countBuffer; (void)maxDraws; (void)argsOffset; (void)countOffset;
+            RHI_LOG_ERROR("RHI: {} is not implemented on this backend", "DrawIndirectCount");
         }
         virtual void DrawIndexedIndirectCount(BufferHandle argsBuffer, BufferHandle countBuffer,
                                               uint32_t maxDraws, uint64_t argsOffset = 0, uint64_t countOffset = 0) {
             (void)argsBuffer; (void)countBuffer; (void)maxDraws; (void)argsOffset; (void)countOffset;
+            RHI_LOG_ERROR("RHI: {} is not implemented on this backend", "DrawIndexedIndirectCount");
         }
-        // Phase 2: device-side DISPATCH args (caps.dispatchIndirect): argsBuffer holds a
+        // device-side DISPATCH args (caps.dispatchIndirect): argsBuffer holds a
         // DispatchIndirectCommand (three uint32s: x, y, z group counts). A compute pass can
         // spawn the next compute pass (compaction, scan, cull).
         virtual void DispatchIndirect(BufferHandle argsBuffer, uint64_t offset = 0) {
             (void)argsBuffer; (void)offset;
+            RHI_LOG_ERROR("RHI: {} is not implemented on this backend", "DispatchIndirect");
         }
 
-        // ---- compute (caps.compute) -----------------------------------------------------------------
+        // compute (caps.compute)
         // A compute pass replaces the render pass while it is open: SetComputePipeline, SetBindGroup
         // and Dispatch are the legal commands. Pass state (pipeline, bind groups) is reset at
         // BeginComputePass, as in WebGPU. Storage buffers a dispatch WRITES are made visible to
@@ -116,14 +120,14 @@ namespace rhi {
         // WebGPU: an internal downsample pass (the backend adds the usage it needs itself).
         virtual void GenerateMipmaps(TextureHandle texture) = 0;
 
-        // Texture-to-texture BLIT with scaling (M0): the source rect is stretched / shrunk into
+        // Texture-to-texture BLIT with scaling: the source rect is stretched / shrunk into
         // the destination rect (BlitRegion: same format, single sample, 2D, outside a render
         // pass). Vulkan: vkCmdBlitImage; GL: glBlitFramebuffer; WebGPU: an internal
         // sample-and-draw pass (the RGBA8 family, as its GenerateMipmaps).
         virtual void BlitTexture(const BlitRegion& region) = 0;
 
-        // ---- queries (M0; caps.timestampQueries / caps.pipelineStatistics) -------------------------
-        // M0: push constants / root constants (PipelineLayoutDesc::pushConstants declares the
+        // queries (caps.timestampQueries / caps.pipelineStatistics)
+        // Push constants / root constants (PipelineLayoutDesc::pushConstants declares the
         // ranges; caps.maxPushConstantsSize bounds the block). Writes `data` at the block's
         // offset 0 for the ranges whose stages include `stages`; the values apply from the next
         // draw / dispatch and stay until the next SetPushConstants or pipeline change. Allowed
@@ -146,7 +150,7 @@ namespace rhi {
         // Runs immediately on Vulkan / WebGPU, at its place in the stream on OpenGL. Use sparingly.
         virtual void RecordNative(std::function<void(const NativeCommandContext&)> fn) = 0;
 
-        // ---- Phase 1: parallel recording (secondary command buffers) ---------------------------
+        // Parallel recording (secondary command buffers)
         // Vulkan: BeginSecondary allocates a SECONDARY command buffer from the CALLING thread's
         // pool, so worker threads record concurrently into independent buffers; the primary
         // executes them all with ExecuteSecondaries in the GIVEN order (the deterministic

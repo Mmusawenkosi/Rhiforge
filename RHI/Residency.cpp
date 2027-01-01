@@ -23,7 +23,7 @@ namespace rhi {
             return steps >= maxSteps;
         };
 
-        // ---- demote (over budget): one LRU texture loses its largest resident mip per step ----
+        // demote (over budget): one LRU texture loses its largest resident mip per step
         while (total > budgetBytes) {
             if (steps >= maxSteps) return decisions;
             // pick the least recently used texture that can still shrink
@@ -49,7 +49,7 @@ namespace rhi {
             if (stepTaken()) return decisions;
         }
 
-        // ---- promote (under budget): used-this-frame textures grow cheapest-level-first ----
+        // promote (under budget): used-this-frame textures grow cheapest-level-first
         for (;;) {
             size_t best = SIZE_MAX;
             uint64_t bestDelta = std::numeric_limits<uint64_t>::max();

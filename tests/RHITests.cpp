@@ -135,7 +135,7 @@ namespace {
     };
 }
 
-// ---- Handle / HandlePool ----------------------------------------------------------------------
+// Handle / HandlePool
 TEST(RHIHandle, NullAndEncoding) {
     rhi::BufferHandle h;
     EXPECT_FALSE(h.IsValid());
@@ -177,7 +177,7 @@ TEST(RHIHandlePool, StaleHandleNeverAliasesNewObject) {
     EXPECT_EQ(*pool.Get(second), 2);
 }
 
-// Phase 1: worker-thread resource creation — Allocate/Get/Free race safety. The Phase 0
+// Worker-thread resource creation — Allocate/Get/Free race safety. The
 // mutex makes the pool usable from the job system's worker threads concurrently.
 TEST(RHIHandlePool, ConcurrentAllocateFromManyThreads) {
     rhi::HandlePool<rhi::BufferTag, int> pool(0);
@@ -267,7 +267,7 @@ TEST(RHIHandlePool, TakeForEachClear) {
     EXPECT_TRUE(pool.Get(c) == nullptr);
 }
 
-// Roadmap 1.7: a handle from before Clear() must not reach whatever takes its slot.
+// A handle from before Clear() must not reach whatever takes its slot.
 TEST(RHIHandlePool, ClearInvalidatesOldHandles) {
     rhi::HandlePool<rhi::BufferTag, int> pool(0); // reuse slots at once
     const auto old = pool.Allocate(10);
@@ -289,7 +289,7 @@ TEST(RHIHandlePool, PointersStayValidWhileGrowing) {
     EXPECT_EQ(*p, 42);
 }
 
-// ---- DeferredDeletion --------------------------------------------------------------------------
+// DeferredDeletion
 TEST(RHIDeferredDeletion, RunsAfterFramesInFlight) {
     rhi::DeferredDeletion d(2);
     int ran = 0;
@@ -378,7 +378,7 @@ TEST(RHIDeferredDeletion, FenceModeCallbackMayDeferAgain) {
     EXPECT_EQ(ran, 2); // the new item is also due and runs in the same sweep, without invalidating the queue
 }
 
-// ---- formats -------------------------------------------------------------------------------------
+// formats
 TEST(RHIFormat, Helpers) {
     EXPECT_TRUE(rhi::IsDepthFormat(Format::Depth32Float));
     EXPECT_FALSE(rhi::IsDepthFormat(Format::RGBA8Unorm));
@@ -396,7 +396,7 @@ TEST(RHIFormat, Helpers) {
     EXPECT_FALSE(rhi::HasFlag(rhi::BufferUsage::Vertex, rhi::BufferUsage::Index));
 }
 
-// ---- Null device ----------------------------------------------------------------------------------
+// Null device
 TEST(RHINullDevice, ResourcesAndDeferredDestroy) {
     rhi::Null::NullDevice dev({}, 2);
     rhi::BufferDesc bd; bd.size = 64; bd.usage = rhi::BufferUsage::Uniform | rhi::BufferUsage::CopyDst;
@@ -458,7 +458,7 @@ TEST(RHINullDevice, FactoryBuildsNullAndRejectsMissingBackends) {
     EXPECT_TRUE(dynamic_cast<rhi::Null::NullDevice*>(&validated->Unwrap()) != nullptr);
 }
 
-// ---- Null swapchain -------------------------------------------------------------------------------
+// Null swapchain
 TEST(RHINullSwapchain, AcquirePresentResizeSurfaceLoss) {
     rhi::Null::NullDevice dev;
     auto sc = dev.CreateSwapchain(nullptr, {640, 480, Format::BGRA8Srgb, true});
@@ -500,7 +500,7 @@ TEST(RHINullSwapchain, DestroyingSwapchainReleasesBackBuffer) {
     EXPECT_EQ(dev.TextureCount(), 0u);
 }
 
-// ---- Validation: descriptors ----------------------------------------------------------------------
+// Validation: descriptors
 TEST(RHIValidation, RejectsBadBuffersAndTextures) {
     rhi::ValidationDevice dev(std::make_unique<rhi::Null::NullDevice>());
     rhi::BufferDesc bd;
@@ -565,7 +565,7 @@ TEST(RHIValidation, BindLayoutRules) {
     EXPECT_TRUE(HasError(dev, "not visible"));
 }
 
-// ---- Phase 2 (bindless): the descriptor-indexing rules -----------------------------------------
+// The descriptor-indexing rules
 // The Null device reports caps.bindless = false, so every bindless flag is refused loudly.
 TEST(RHIValidation, BindlessFlagsRefusedWithoutCaps) {
     rhi::ValidationDevice dev(std::make_unique<rhi::Null::NullDevice>());
@@ -692,7 +692,7 @@ TEST(RHIValidation, PipelineChecks) {
     EXPECT_TRUE(HasError(*r.val, "no colour target and no depth"));
 }
 
-// ---- Validation: lifetime & writes ----------------------------------------------------------------
+// Validation: lifetime & writes
 TEST(RHIValidation, StaleAndDoubleDestroyAreReportedNotForwarded) {
     Rig r;
     rhi::BufferDesc bd; bd.size = 32; bd.usage = rhi::BufferUsage::Uniform | rhi::BufferUsage::CopyDst;
@@ -732,7 +732,7 @@ TEST(RHIValidation, WriteBoundsAndUsage) {
     EXPECT_TRUE(HasError(*r.val, "expected 64"));
 }
 
-// ---- Validation: frame lifecycle ------------------------------------------------------------------
+// Validation: frame lifecycle
 TEST(RHIValidation, FrameLifecycle) {
     Rig r;
     auto cmd = r.dev->CreateCommandList();
@@ -767,7 +767,7 @@ TEST(RHIValidation, SubmitWithOpenPassOrDebugGroupFails) {
     r.dev->EndFrame();
 }
 
-// ---- Validation: command lists --------------------------------------------------------------------
+// Validation: command lists
 TEST(RHIValidation, ValidFrameRecordsExpectedStreamAndNoErrors) {
     Rig r;
     r.dev->BeginFrame();

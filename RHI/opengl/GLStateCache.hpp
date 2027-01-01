@@ -2,11 +2,11 @@
 #pragma once
 
 // The GL backend's state cache: SetPipeline diffs against this so redundant GL calls vanish,
-// as docs/RHI_ARCHITECTURE.md §6 promises ("RenderPipeline = linked program + VAO layout +
+// as docs/RHI_ARCHITECTURE.md describes ("RenderPipeline = linked program + VAO layout +
 // raster/depth/blend block. SetPipeline diffs against a state cache").
 //
-// The fake-GL tests assert exactly which gl* calls each RHI call produces, so a missing diff
-// (a redundant call going through) is a test failure, not just a performance loss.
+// A missing diff in this cache
+// (a redundant call going through) costs performance.
 
 #include <array>
 #include <cstdint>
@@ -27,7 +27,7 @@ namespace rhi::Gl {
                 bool depthTest = false;
                 bool depthWrite = true;
                 GLenum depthFunc = GL_LESS;
-                // Stencil (M0): one reference for both faces, separate front/back test state.
+                // Stencil: one reference for both faces, separate front/back test state.
                 bool stencilTest = false;
                 GLenum stencilFrontFunc = GL_ALWAYS, stencilBackFunc = GL_ALWAYS;
                 GLuint stencilRef = 0;
@@ -60,7 +60,7 @@ namespace rhi::Gl {
             void PrepareForClear();
             void DisableScissor();
 
-            // M0 stencil: a new reference re-issues the (front/back) stencil funcs with it; GL has
+            // Stencil: a new reference re-issues the (front/back) stencil funcs with it; GL has
             // no standalone reference call, the func carries the ref.
             void SetStencilReference(GLuint reference);
 
@@ -86,13 +86,13 @@ namespace rhi::Gl {
             void OnRecordNative();
             void Reset(); // full reset: the context was destroyed / a test wants a clean slate
 
-            // ---- Phase 5: skip counters ------------------------------------------------------------------
+            // Skip counters
             // GL calls this frame's diffs avoided (redundant binds, state already correct). Reset
             // per frame by BeginFrameCounters(); the stats overlay reads SkipsThisFrame().
             void BeginFrameCounters() { m_skipsThisFrame = 0; }
             uint32_t SkipsThisFrame() const { return m_skipsThisFrame; }
 
-            // ---- inspection (the fake GL tests read these directly)
+            // inspection
             const Pipeline& Current() const { return m_pipe; }
 
         private:
@@ -104,7 +104,7 @@ namespace rhi::Gl {
         void ApplyAttribs(const Pipeline& next);
 
             Pipeline m_pipe;
-            uint32_t m_skipsThisFrame = 0; // Phase 5: GL calls the diffs skipped this frame
+            uint32_t m_skipsThisFrame = 0; // GL calls the diffs skipped this frame
 
             // Bind-group state (set index -> binding state)
             std::array<GLuint, 16> m_boundUboBinding{};      // binding -> buffer, 0 = unbound

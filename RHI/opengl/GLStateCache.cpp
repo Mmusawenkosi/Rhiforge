@@ -89,7 +89,7 @@ namespace rhi::Gl {
     }
 
     void GLStateCache::ApplyPipeline(const Pipeline& next) {
-        // Phase 5: count the pipeline-block skips (each unchanged field = one GL call avoided).
+        // Count the pipeline-block skips (each unchanged field = one GL call avoided).
         if (next.program == m_pipe.program) ++m_skipsThisFrame;
         else RHI_GL_CALL(glUseProgram, next.program);
         if (next.cullMode == m_pipe.cullMode && next.frontFace == m_pipe.frontFace) ++m_skipsThisFrame;

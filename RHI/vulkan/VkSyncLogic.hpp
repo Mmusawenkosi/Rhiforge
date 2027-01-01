@@ -3,7 +3,7 @@
 
 // Vulkan-backend decisions that do NOT need Vulkan: image layout / barrier rules, which semaphores a submit waits
 // on and signals, mip chain geometry. Plain C++ (no vulkan.h), so it is unit-tested everywhere
-// (tests/VulkanLogicTests.cpp). VkConvert.cpp translates the abstract values below to vk:: flags; the device and
+// (tests/VulkanTests.cpp). VkConvert.cpp translates the abstract values below to vk:: flags; the device and
 // command list only call these functions.
 
 #include <cstdint>
@@ -14,7 +14,7 @@
 
 namespace rhi::Vk {
     // How an image is being used. The command list tracks one Usage per SUBRESOURCE (mip x layer) —
-    // Phase 0 made the granularity per-mip/per-layer, so a blit barrier on level 3 no longer
+    // Made the granularity per-mip/per-layer, so a blit barrier on level 3 no longer
     // re-orders the whole mip chain, and an upload to layer 2 of a 6-layer array leaves the rest alone.
     enum class Usage : uint8_t {
         Undefined,
@@ -24,7 +24,7 @@ namespace rhi::Vk {
         ColorAttachment,  // written by a raster pass
         DepthAttachment,  // depth/stencil read+write by a raster pass
         Present,
-        // ---- Phase 0: the missing states (the plan's list) -----------------------------------------
+        // The missing states
         DepthRead,        // read-only depth: bound as a depth attachment with write off, or sampled as
                           // a depth-compare texture while a pass depth-writes elsewhere; layout stays
                           // DepthStencilReadOnly (a layout the old table had no entry for).
@@ -43,7 +43,7 @@ namespace rhi::Vk {
         ColorAttachment,
         DepthStencilAttachment,
         PresentSrc,
-        // ---- Phase 0 layouts for the new states -----------------------------------------------------
+        // Layouts for the new states
         DepthStencilReadOnly, // read-only depth/stencil (a depth texture sampled post-pass, CSM reads)
         General                // storage read/write image access
     };
@@ -51,7 +51,7 @@ namespace rhi::Vk {
     enum class Stage : uint16_t {
         None = 0, TopOfPipe = 1, Transfer = 2, FragmentShader = 4, ColorOutput = 8, FragmentTests = 16,
         BottomOfPipe = 32, ComputeShader = 64,
-        // ---- Phase 0 stages: vertex/indirect/uniform scopes ---------------------------------------
+        // Stages: vertex/indirect/uniform scopes
         DrawIndirect = 128,  // vkCmdDrawIndirect reads the args buffer (pre-raster, own stage)
         VertexInput = 256,   // vertex fetch reads VERTEX/INDEX buffers
         VertexShader = 512,  // vertex-stage reads: storage images / sampled textures in VS
@@ -63,7 +63,7 @@ namespace rhi::Vk {
     enum class Access : uint16_t {
         None = 0, TransferRead = 1, TransferWrite = 2, ShaderRead = 4, ColorRead = 8, ColorWrite = 16,
         DepthRead = 32, DepthWrite = 64, ShaderWrite = 128, IndirectCommandRead = 256,
-        // ---- Phase 0 accesses: the buffer-side scopes real buffer barriers need --------------------
+        // Accesses: the buffer-side scopes real buffer barriers need
         VertexAttributeRead = 512, // vkCmdDraw vertex fetch
         IndexRead = 1024,         // vkCmdDrawIndexed index fetch
         UniformRead = 2048,      // UBO reads (every shader stage that follows the barrier)
@@ -78,7 +78,7 @@ namespace rhi::Vk {
         Layout oldLayout = Layout::Undefined, newLayout = Layout::Undefined;
     };
 
-    // ---- Phase 0: BUFFER barriers (the plan: "Add real buffer barriers instead of global ones") ----------
+    // BUFFER barriers
     // Which pipeline work reads/writes a buffer, in the same abstract Stage/Access vocabulary the image
     // barriers use. BufferState maps to these; the command list records the last usage per buffer and
     // emits a vk::BufferMemoryBarrier2 exactly when NeedsBufferBarrier says so (same read-only rule).
@@ -108,7 +108,7 @@ namespace rhi::Vk {
     // The buffer barrier for that transition (layouts stay Undefined: buffers have none).
     Barrier MakeBufferBarrier(BufferState from, BufferState to);
 
-    // ---- Phase 0: per-subresource tracking -------------------------------------------------------------------------
+    // per-subresource tracking
     // One Usage per (mip, layer). SubresourceState is the dense table the device keeps per texture;
     // it compresses back to the old single-Usage view for barriers that really want the whole image,
     // and BarrierRange turns a (baseMip, mipCount, baseLayer, layerCount) window into a barrier.
@@ -119,7 +119,7 @@ namespace rhi::Vk {
 
     // The tracked state of one subresource window (a pass touches [baseMip..baseMip+mipCount) x
     // [baseLayer..baseLayer+layerCount)); the device stores one Usage per subresource and computes
-    // these windows at submit time — "resolve it at submit time instead of record time" (the plan).
+    // these windows at submit time — "resolve it at submit time instead of record time".
     struct SubresourceRange {
         uint32_t baseMip = 0, mipCount = 1, baseLayer = 0, layerCount = 1;
         constexpr bool Whole() const { return mipCount == ~0u && layerCount == ~0u; }
@@ -129,7 +129,7 @@ namespace rhi::Vk {
     // The dense per-texture table: [mip * layerCount + layer] Usage cells, or an empty vector
     // meaning "every subresource is in `uniform`" (the compressed whole-image state). Expand()
     // materializes the table; Get/Set/ResolveWindow translate window <-> cells. All pure
-    // container logic: unit-tested without Vulkan (tests/VulkanLogicTests.cpp).
+    // container logic: unit-tested without Vulkan (tests/VulkanTests.cpp).
     class SubresourceState {
         public:
         void Init(uint32_t mipLevels, uint32_t layerCount_, Usage uniform = Usage::Undefined) {
@@ -207,7 +207,7 @@ namespace rhi::Vk {
     // The barrier for that transition. `from == Undefined` discards the contents (the layout becomes defined).
     Barrier MakeBarrier(Usage from, Usage to);
 
-    // ---- submit / present -----------------------------------------------------------------------------------------
+    // submit / present
     struct SubmitInput {
         bool touchesPresentable = false; // the list renders into a swapchain image
         bool acquirePending = false;     // an image was acquired and no submit has waited on its semaphore yet
@@ -221,11 +221,11 @@ namespace rhi::Vk {
     };
     SubmitPlan PlanSubmit(const SubmitInput& in);
 
-    // ---- Phase 1: BATCH submit planning (parallel recording, deterministic order) ----------------
+    // BATCH submit planning (parallel recording, deterministic order)
     // N lists recorded in parallel (worker threads, per-thread pools / secondary command
     // buffers) arrive as ONE queue submission whose command-buffer order is exactly the
     // caller's order — the deterministic submit order. The sync rules match PlanSubmit, but a
-    // batch never falls into the blocking one-off path (the plan's "deterministic submit
+    // batch never falls into the blocking one-off path ("deterministic submit
     // order" is a frame-path property): the whole batch retires on ONE fence (useFrameFence).
     struct SubmitBatchInput {
         uint32_t listCount = 0;              // lists in the batch (0 = nothing to do)
@@ -241,7 +241,7 @@ namespace rhi::Vk {
     };
     SubmitBatchPlan PlanSubmitBatch(const SubmitBatchInput& in);
 
-    // ---- the staging-ring carve decision (pure, unit-tested) ------------------------------------
+    // the staging-ring carve decision (pure, unit-tested)
     // WHERE does a `size`-byte upload go? The Windows validation report ("pRegions[0] is trying
     // to copy N bytes ... exceeds the VkBuffer total size of 1 MiB") came from deriving the
     // block index as cursor / kBlockSize: after a dedicated oversized block the cursor spans
@@ -263,7 +263,7 @@ namespace rhi::Vk {
     StagingCarve PlanStagingCarve(std::vector<StagingBlockState>& blocks, uint64_t size, uint64_t kBlock);
 
 
-    // ---- Phase 0: queue ownership transfers ("dedicated transfer queue with queue-family ownership transfers") ---
+    // Queue ownership transfers ("dedicated transfer queue with queue-family ownership transfers")
     // A queue-family change on an exclusive image/buffer needs a special barrier: the object is
     // released on the source family and acquired on the destination family inside the SAME
     // pipeline barrier (or a pair of them, one per family's submit). The plan below covers the
@@ -290,17 +290,17 @@ namespace rhi::Vk {
         return framesInFlight ? static_cast<uint32_t>(frameIndex % framesInFlight) : 0u;
     }
 
-    // ---- mips -------------------------------------------------------------------------------------------------------
+    // mips
     struct MipExtent { uint32_t width, height; };
     // Size of mip `level` (0 = the full image); every dimension halves, never below 1.
     MipExtent MipSize(uint32_t width, uint32_t height, uint32_t level);
 
-    // ---- Phase 0: the staging ring (persistent, fence-tracked, never waitIdle) ---------------------------
+    // The staging ring (persistent, fence-tracked, never waitIdle)
     // A ring of N blocks of B bytes. Writes carve the ring cursor-aligned space; each write is
     // stamped with the frame index it was submitted in. A block is REUSABLE once the frames-in-
     // flight fence for the frame that consumed it has been waited on — tracked by frame number,
     // not by blocking: RetireAt(frame) reports which ring positions the frame `frame` may free.
-    // Pure arithmetic, no Vulkan: unit-tested on every machine (tests/VulkanLogicTests.cpp).
+    // Pure arithmetic, no Vulkan: unit-tested on every machine (tests/VulkanTests.cpp).
     struct StagingRingPlan {
         static constexpr uint64_t kDefaultBlockSize = 1 << 20; // 1 MiB
 

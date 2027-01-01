@@ -12,7 +12,7 @@
 namespace rhi::Gl {
     // Records a small command vector, replayed on Submit (GL itself is a giant state machine on
     // one thread; recording makes the semantics the same as the other backends and keeps
-    // off-thread recording open for later, as docs/RHI_ARCHITECTURE.md §6 promises).
+    // off-thread recording open for later, as docs/RHI_ARCHITECTURE.md describes).
     //
     // At replay: BeginRenderPass clears + binds the FBO (or the default framebuffer for the
     // swapchain's back buffer), SetPipeline diffs the pipeline block through the state cache,
@@ -47,12 +47,12 @@ namespace rhi::Gl {
         void CopyBufferToTexture(BufferHandle src, TextureHandle dst, const TextureCopy& copy) override;
         void CopyTextureToBuffer(TextureHandle src, BufferHandle dst, const TextureCopy& copy) override;
         void GenerateMipmaps(TextureHandle texture) override;
-        // M0: queries. Timestamps replay glQueryCounter(GL_TIMESTAMP); pipeline statistics have
+        // queries. Timestamps replay glQueryCounter(GL_TIMESTAMP); pipeline statistics have
         // no GL equivalent (validation refuses such pools' creation; the raw path logs it).
         void WriteTimestamp(QueryPoolHandle pool, uint32_t index) override;
         void BeginQuery(QueryPoolHandle pool, uint32_t index) override;
         void EndQuery(QueryPoolHandle pool, uint32_t index) override;
-        // M0: push constants through the emulated TitanPush block: the values stream into a
+        // Push constants through the emulated TitanPush block: the values stream into a
         // 256-byte ring slot at replay, and the draw binds it at the reserved kPushBindingGL point.
         void SetPushConstants(ShaderStage stages, std::span<const std::byte> data) override;
         void PushDebugGroup(const char* name) override;
@@ -64,7 +64,7 @@ namespace rhi::Gl {
         size_t CommandCount() const { return m_cmds.size(); }
 
         private:
-        // ---- recorded command data (small: everything else is resolved at replay) ----------------
+        // recorded command data (small: everything else is resolved at replay)
         struct CmdBegin { RenderPassDesc desc; };
         struct CmdEnd {};
         struct CmdPipeline { PipelineHandle pipeline; };
@@ -97,7 +97,7 @@ namespace rhi::Gl {
                                  CmdComputePipeline, CmdDispatch, CmdDispatchIndirect, CmdCopyBuffer, CmdCopyTexture, CmdCopyTextureToBuf,
                                  CmdCopyTexTex, CmdBlit, CmdWriteTimestamp, CmdPushConstants, CmdMipmaps, CmdDebug, CmdNativeFn>;
 
-        // ---- replay: one Do* per command, in stream order --------------------------------------------
+        // replay: one Do* per command, in stream order
         void DoBegin(const CmdBegin& c);
         void DoEnd();
         void DoPipeline(const CmdPipeline& c);
@@ -123,7 +123,7 @@ namespace rhi::Gl {
         void DoWriteTimestamp(const CmdWriteTimestamp& c);
         void DoPushConstants(const CmdPushConstants& c);
         void DoMipmaps(const CmdMipmaps& c);
-        void DoDebug(const CmdDebug& c); // Phase 6: KHR_debug groups when the extension is present
+        void DoDebug(const CmdDebug& c); // KHR_debug groups when the extension is present
         void DoNative(const CmdNativeFn& c);
         void ApplyBindGroup(uint32_t set, const std::vector<GLDevice::SlotEntry>& slots);
         void DrawCommon(uint32_t instanceCount);
@@ -131,7 +131,7 @@ namespace rhi::Gl {
         GLDevice& m_dev;
         std::vector<Cmd> m_cmds;
 
-        // ---- replay state -----------------------------------------------------------------------
+        // replay state
         bool m_inPass = false;
         bool m_inCompute = false;
         PipelineHandle m_pipeline;
@@ -145,12 +145,12 @@ namespace rhi::Gl {
         std::vector<AppliedGroup> m_applied{std::vector<AppliedGroup>(kMaxBindGroups)};
         const GLDevice::PipelineRec* m_pipeRec = nullptr;
         const GLDevice::ComputePipelineRec* m_computeRec = nullptr;
-        // M0 MSAA resolve: the pass's resolve targets and size, saved at DoBegin for the DoEnd blit
+        // MSAA resolve: the pass's resolve targets and size, saved at DoBegin for the DoEnd blit
         std::vector<TextureHandle> m_resolveColors;
         TextureHandle m_resolveDepth;
         GLuint m_passFbo = 0;         // the FBO the pass rendered into (read side of the resolve blit)
         uint32_t m_passW = 0, m_passH = 0;
-        // M0 push constants: the ring slot the last SetPushConstants wrote and whether the bound
+        // Push constants: the ring slot the last SetPushConstants wrote and whether the bound
         // pipeline should read it (reset on every pipeline change, as the RHI contract says).
         uint32_t m_pushSlot = 0;
         uint64_t m_pushOffset = 0;

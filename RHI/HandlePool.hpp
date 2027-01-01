@@ -11,7 +11,7 @@
 #include "RHI/Handle.hpp"
 
 namespace rhi {
-    // Slot storage for one handle type. Phase 0: THREAD-SAFE ("Make HandlePool thread-safe, so
+    // Slot storage for one handle type. THREAD-SAFE ("Make HandlePool thread-safe, so
     // resources can be created from worker threads") — every mutation takes a small mutex; the
     // read paths (Get / Contains / ForEach) also lock because a worker thread may be allocating
     // concurrently with the render thread reading. Pointers returned by Get() stay valid until
@@ -166,6 +166,6 @@ namespace rhi {
         size_t m_minFreeBeforeReuse;
         size_t m_alive = 0;
         uint64_t m_generationWraps = 0;
-        mutable std::mutex m_mutex; // Phase 0: every mutation and count takes it (resource creation from worker threads)
+        mutable std::mutex m_mutex; // Every mutation and count takes it (resource creation from worker threads)
     };
 }

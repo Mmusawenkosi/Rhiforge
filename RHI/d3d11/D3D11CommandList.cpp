@@ -10,7 +10,7 @@
 #include "RHI/Log.hpp"
 
 namespace rhi::Dx11 {
-    // ---- recording ----------------------------------------------------------------------------------
+    // recording
     void D3D11CommandList::BeginRenderPass(const RenderPassDesc& desc) {
         m_commands.push_back(Cmd::BeginPass{desc, desc.name ? desc.name : ""});
     }
@@ -62,7 +62,7 @@ namespace rhi::Dx11 {
     void D3D11CommandList::PopDebugGroup() { m_commands.push_back(Cmd::PopGroup{}); }
     void D3D11CommandList::RecordNative(std::function<void(const NativeCommandContext&)> fn) { m_commands.push_back(Cmd::Native{std::move(fn)}); }
 
-    // ---- replay ---------------------------------------------------------------------------------------
+    // replay
     namespace {
         std::wstring Widen(const std::string& s) {
             if (s.empty()) return {};
@@ -92,7 +92,7 @@ namespace rhi::Dx11 {
                 UnbindShaderResources();
             }
 
-            // ---- render pass ------------------------------------------------------------------------
+            // render pass
             void operator()(const Cmd::BeginPass& c) {
                 UnbindShaderResources(); // nothing sampled may still be bound when it becomes a target
                 if (!c.name.empty()) { BeginEvent(c.name); m_passEvent = true; }
@@ -146,7 +146,7 @@ namespace rhi::Dx11 {
                 m_pipe = nullptr;
             }
 
-            // ---- state ---------------------------------------------------------------------------------
+            // state
             void operator()(const Cmd::SetPipeline& c) {
                 PipelineRec* p = m_impl.Pipeline(c.pipeline);
                 m_pipe = p;
@@ -212,7 +212,7 @@ namespace rhi::Dx11 {
                 if (m_pipe) ApplyPushConstants(*m_pipe, c.stages);
             }
 
-            // ---- draws -----------------------------------------------------------------------------------
+            // draws
             void operator()(const Cmd::Draw& c) {
                 if (!PrepareDraw()) return;
                 m_ctx->DrawInstanced(c.vertexCount, c.instanceCount, c.firstVertex, c.firstInstance);
@@ -234,7 +234,7 @@ namespace rhi::Dx11 {
                 }
             }
 
-            // ---- compute ---------------------------------------------------------------------------------
+            // compute
             void operator()(const Cmd::BeginCompute& c) {
                 UnbindShaderResources();
                 if (!c.name.empty()) { BeginEvent(c.name); m_passEvent = true; }
@@ -274,7 +274,7 @@ namespace rhi::Dx11 {
                 m_ctx->DispatchIndirect(args->buffer.Get(), static_cast<UINT>(c.offset));
             }
 
-            // ---- copies -----------------------------------------------------------------------------------
+            // copies
             void operator()(const Cmd::CopyBuffer& c) {
                 BufferRec* src = m_impl.Buffer(c.src);
                 BufferRec* dst = m_impl.Buffer(c.dst);
@@ -321,7 +321,7 @@ namespace rhi::Dx11 {
                 if (src && dst) Blit(*src, c.region.srcMip, c.region.srcRect, *dst, c.region.dstMip, c.region.dstRect, c.region.filter);
             }
 
-            // ---- queries / markers / native ---------------------------------------------------------------
+            // queries / markers / native
             void operator()(const Cmd::WriteTimestamp& c) {
                 QueryPoolRec* pool = m_impl.QueryPool(c.pool);
                 if (!pool || c.index >= pool->capacity) return;
@@ -344,7 +344,7 @@ namespace rhi::Dx11 {
             }
 
             private:
-            // ---- events -----------------------------------------------------------------------------------
+            // events
             void BeginEvent(const std::string& name) {
                 if (m_impl.annotation) m_impl.annotation->BeginEvent(Widen(name).c_str());
             }
@@ -352,7 +352,7 @@ namespace rhi::Dx11 {
                 if (m_impl.annotation) m_impl.annotation->EndEvent();
             }
 
-            // ---- binding helpers ---------------------------------------------------------------------------
+            // binding helpers
             void BindCb(ShaderStage stages, uint32_t slot, ID3D11Buffer* buffer) {
                 if (Any(stages & ShaderStage::Vertex)) m_ctx->VSSetConstantBuffers(slot, 1, &buffer);
                 if (Any(stages & ShaderStage::Fragment)) m_ctx->PSSetConstantBuffers(slot, 1, &buffer);
@@ -438,7 +438,7 @@ namespace rhi::Dx11 {
                 }
             }
 
-            // ---- bind groups -> flat slots ------------------------------------------------------------------
+            // bind groups -> flat slots
             void FlushBindings() {
                 if (!m_pipe) return;
                 for (uint32_t s = 0; s < kMaxBindGroups; ++s) {
@@ -552,7 +552,7 @@ namespace rhi::Dx11 {
                 return true;
             }
 
-            // ---- internal fullscreen draws -----------------------------------------------------------------
+            // internal fullscreen draws
             // Binds the shared fullscreen pipeline (the caller has run EnsureInternal) and sets the viewport; the
             // caller sets the targets, the source and its constants.
             void BeginFullscreen(ID3D11PixelShader* ps, ID3D11DepthStencilState* depthState, uint32_t width, uint32_t height) {
@@ -627,7 +627,7 @@ namespace rhi::Dx11 {
                 m_ctx->OMSetRenderTargets(0, nullptr, nullptr);
             }
 
-            // ---- buffer <-> texture copies (D3D11 has no direct path) ----------------------------------------
+            // buffer <-> texture copies (D3D11 has no direct path)
             struct CopyGeometry {
                 uint32_t mipW, mipH, w, h, blockW, blockH, blocksX, rows, slices;
                 uint64_t blockBytes, rowBytes, pitch, sliceBytes, exactBytes;

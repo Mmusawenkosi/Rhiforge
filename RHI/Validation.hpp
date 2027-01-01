@@ -36,12 +36,12 @@ namespace rhi {
         void SetMessageHandler(MessageHandler handler) { m_handler = std::move(handler); }
         void SetThrowOnError(bool enable) { m_throw = enable; }
 
-        // ---- IDevice -----------------------------------------------------------------------
+        // IDevice
         GraphicsAPI GetAPI() const override { return m_inner->GetAPI(); }
         const DeviceCaps& GetCaps() const override { return m_inner->GetCaps(); }
         GpuInfo GetGpuInfo() const override { return m_inner->GetGpuInfo(); }
         NativeDeviceHandles GetNativeHandles() const override { return m_inner->GetNativeHandles(); }
-        // R4: the per-texture native escape hatch must FORWARD like the others - the
+        // The per-texture native escape hatch must FORWARD like the others - the
         // base IDevice default returns empty handles, which made every UI glyph-page
         // upload through the validation wrapper refuse at the native-view stage
         // (the Intel HD 620 report: "texture-source upload refused at 'native-view'",
@@ -61,7 +61,7 @@ namespace rhi {
         PipelineHandle CreateRenderPipeline(const RenderPipelineDesc&) override;
         ComputePipelineHandle CreateComputePipeline(const ComputePipelineDesc&) override;
 
-        // M0: query pools (GPU timestamps / pipeline statistics). Refused with a message when
+        // Query pools (GPU timestamps / pipeline statistics). Refused with a message when
         // the caps say the device has no such queries.
         QueryPoolHandle CreateQueryPool(const QueryPoolDesc& desc) override;
 
@@ -78,7 +78,7 @@ namespace rhi {
 
         void WriteBuffer(BufferHandle, uint64_t offset, std::span<const std::byte> data) override;
         void WriteTexture(TextureHandle, std::span<const std::byte> data) override;
-        // Phase 3: the mip-level stream (size rule = the mip's own extent) and the transient
+        // The mip-level stream (size rule = the mip's own extent) and the transient
         // texture pool (frame-stamped: an attachment from an older frame is refused).
         void WriteTextureMip(TextureHandle, uint32_t mip, std::span<const std::byte> data) override;
         TextureHandle CreateTransientTexture(const TextureDesc&) override;
@@ -97,7 +97,7 @@ namespace rhi {
         void WaitTimeline(uint64_t value) override { m_inner->WaitTimeline(value); }
         void ResetQueryPool(QueryPoolHandle h) override;
 
-        // ---- Phase 4 / 6: forwarded; the wrapper adds no rules of its own here ---------------------------
+        // forwarded; the wrapper adds no rules of its own here
         // DescribeLiveResources prefers the VALIDATION tables (they know the descriptor names
         // even when the backend below only stores handles), so the shutdown leak report reads
         // the same on every backend.
@@ -128,7 +128,7 @@ namespace rhi {
         struct LayoutInfo { BindLayoutDesc desc; uint32_t dynamicCount; };
         struct PipelineLayoutInfo {
             std::vector<BindLayoutHandle> sets;
-            std::vector<PipelineLayoutDesc::PushConstantRange> pushConstants; // M0: SetPushConstants checks against these
+            std::vector<PipelineLayoutDesc::PushConstantRange> pushConstants; // SetPushConstants checks against these
         };
         struct DynamicRange { BufferHandle buffer; uint64_t baseOffset; uint64_t size; }; // size 0 = to end of buffer
         struct BindGroupInfo { BindLayoutHandle layout; std::vector<DynamicRange> dynamics; }; // ordered by binding index
@@ -153,7 +153,7 @@ namespace rhi {
 
         std::unordered_map<uint32_t, BufferInfo> m_buffers;
         std::unordered_map<uint32_t, TextureInfo> m_textures;
-        // Phase 3: transient texture handle -> the frame it was created in (cross-frame use refused)
+        // Transient texture handle -> the frame it was created in (cross-frame use refused)
         std::unordered_map<uint32_t, uint64_t> m_transientTextures;
         std::unordered_map<uint32_t, bool> m_samplers;
         std::unordered_map<uint32_t, ShaderInfo> m_shaders;

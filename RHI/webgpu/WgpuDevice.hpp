@@ -56,12 +56,13 @@ namespace rhi::Wgpu {
 
         void WriteBuffer(BufferHandle, uint64_t offset, std::span<const std::byte> data) override;
         void WriteTexture(TextureHandle, std::span<const std::byte> data) override;
-        // R1: native builds (wgpu-native / Dawn) block here: copy into a MapRead staging
+        void WriteTextureMip(TextureHandle, uint32_t mip, std::span<const std::byte> data) override;
+        // Native builds (wgpu-native / Dawn) block here: copy into a MapRead staging
         // buffer, then pump wgpuInstanceProcessEvents until the mapAsync callback lands (the
         // same cooperative wait the query resolve uses). The browser keeps the async-only
         // road (ReadBufferAsync + Pump): caps.readback is false there.
         std::vector<std::byte> ReadBufferSync(BufferHandle h, uint64_t offset = 0, uint64_t size = 0) override;
-        // M0: the async readback road — mapAsync with a MapRead buffer, delivered by Pump(). The
+        // The async readback road — mapAsync with a MapRead buffer, delivered by Pump(). The
         // caller keeps Pumping (once a frame at least) until onReady has run.
         void ReadBufferAsync(BufferHandle buffer, uint64_t offset, uint64_t size,
                               std::function<void(std::vector<std::byte>)> onReady) override;
@@ -69,14 +70,14 @@ namespace rhi::Wgpu {
         // can run on a native build (the browser's page loop does it between frames).
         void Pump() override;
 
-        // ---- M0: query pools (the timestamp-query feature; pipeline statistics have no
+        // Query pools (the timestamp-query feature; pipeline statistics have no
         // WebGPU equivalent — caps.pipelineStatistics stays false, validation refuses such a pool).
         QueryPoolHandle CreateQueryPool(const QueryPoolDesc& desc) override;
         std::vector<uint64_t> ResolveQueryPool(QueryPoolHandle h, uint32_t firstQuery = 0, uint32_t count = 0) override;
         void ResetQueryPool(QueryPoolHandle h) override;
         DeviceStats GetStats() const override;
 
-        // ---- Phase 4: loss / leak diagnostics --------------------------------------------------------
+        // Loss / leak diagnostics
         bool IsDeviceLost() const override { return m_deviceLost; }
         void InjectDeviceLossForTesting() override; // flips m_deviceLost + logs, like the real callback
         std::vector<std::string> DescribeLiveResources() const override;
@@ -92,7 +93,7 @@ namespace rhi::Wgpu {
         uint32_t FramesInFlight() const override { return 1; }
         uint64_t FrameIndex() const override { return m_frameIndex; }
 
-        // ---- used by WgpuSwapchain --------------------------------------------------------------
+        // used by WgpuSwapchain
         WGPUInstance Instance() const { return m_instance.get(); }
         WGPUAdapter Adapter() const { return m_adapter.get(); }
         WGPUDevice Device() const { return m_device.get(); }
@@ -124,18 +125,18 @@ namespace rhi::Wgpu {
         struct BindLayoutRec { BindGroupLayoutRef layout; BindLayoutDesc desc; };
         struct PipelineLayoutRec {
             PipelineLayoutRef layout;
-            // M0 push constants: when the layout declares ranges, the backend appends ONE extra
+            // Push constants: when the layout declares ranges, the backend appends ONE extra
             // bind group (the shared dynamic-offset uniform at index sets.size()); the WGSL
             // convention names the block TitanPush at that group.
             uint32_t pushGroupIndex = UINT32_MAX;
         };
         struct BindGroupRec { BindGroupRef group; };
         struct PipelineRec {
-            RenderPipelineRef pipeline; uint32_t stencilReference = 0; // M0: applied to the pass encoder at bind time
-            PipelineLayoutHandle layout; // M0: the push-constants group index comes from its rec
+            RenderPipelineRef pipeline; uint32_t stencilReference = 0; // Applied to the pass encoder at bind time
+            PipelineLayoutHandle layout; // The push-constants group index comes from its rec
         };
         struct ComputePipelineRec { ComputePipelineRef pipeline; PipelineLayoutHandle layout; };
-        // M0: one timestamp query set per pool (the timestamp-query feature).
+        // One timestamp query set per pool (the timestamp-query feature).
         struct QueryPoolRec { QuerySetRef querySet; QueryPoolDesc desc; };
 
         void RequestAdapterAndDevice();
@@ -144,7 +145,7 @@ namespace rhi::Wgpu {
         // Level 0 from `data` (tightly packed); for 8-bit RGBA textures also the whole mip chain, built on the CPU.
         void UploadTexture(WGPUTexture texture, const TextureDesc& desc, std::span<const std::byte> data);
 
-        // Phase 3 task 1: the internal GPU downsample pipeline GenerateMipmaps renders each mip
+        // Task 1: the internal GPU downsample pipeline GenerateMipmaps renders each mip
         // level from (built lazily once per device, released with the device). One pipeline per
         // filterable 8-bit format: the pipeline's colour-target format must EQUAL the texture's.
         static uint32_t MipFormatIndex(Format f); // RGBA8Unorm/RGBA8Srgb/BGRA8Unorm/BGRA8Srgb -> 0..3, else UINT32_MAX
@@ -158,7 +159,7 @@ namespace rhi::Wgpu {
         WGPURenderPipeline DepthResolvePipeline() const { return m_depthResolvePipeline.get(); }
         WGPUBindGroupLayout DepthResolveBindLayout() const { return m_depthResolveLayout.get(); }
 
-        // M0: the internal scaled-blit path. WebGPU has no blit API, so a blit is a
+        // The internal scaled-blit path. WebGPU has no blit API, so a blit is a
         // sample-and-draw through a dedicated pipeline; the rects are carried by a 32-byte
         // params uniform (dst NDC scale/offset, src UV scale/offset) written into a
         // dynamic-offset ring buffer. Same per-format pipeline pattern as the mip path.
@@ -170,7 +171,7 @@ namespace rhi::Wgpu {
         WGPUBuffer BlitUniforms() const { return m_blitUniforms.get(); }
         static constexpr uint32_t kBlitSlots = 64; // ring size; queue-ordered writes make reuse safe
 
-        // M0: the shared push-constants bindings (built once, used by every layout that declares
+        // The shared push-constants bindings (built once, used by every layout that declares
         // ranges): a dynamic-offset uniform wrapping the same internal ring the blit params use
         // (a separate slot counter — no aliasing), and ONE shared bind group for every layout.
         bool EnsurePushBindings();
@@ -203,7 +204,7 @@ namespace rhi::Wgpu {
         HandlePool<PipelineTag, PipelineRec> m_pipelines;
         HandlePool<ComputePipelineTag, ComputePipelineRec> m_computePipelines;
         HandlePool<QueryPoolTag, QueryPoolRec> m_queryPools;
-        // M0: the pending ReadBufferAsync requests (mapAsync in flight; Pump delivers them).
+        // The pending ReadBufferAsync requests (mapAsync in flight; Pump delivers them).
         struct PendingRead {
             uint32_t buffer = 0;            // the handle value (liveness check at delivery time)
             WGPUBuffer rawBuffer = nullptr; // keeps the mapping's object alive while it is open
@@ -220,11 +221,13 @@ namespace rhi::Wgpu {
         // groups, so they are compatible at draw time. One pipeline per 8-bit format.
         BindGroupLayoutRef m_mipBindLayout;
         SamplerRef m_mipSampler;
+        WGPUBackendType AdapterBackend() const;
         ShaderModuleRef m_mipModule;
-        ShaderModuleRef m_mipFragmentModule; // set only when the stages are built separately (Slang)
+        ShaderModuleRef m_mipFragmentModule; // slangc writes one module per stage
         std::array<RenderPipelineRef, 4> m_mipPipelines;
         BindGroupLayoutRef m_depthResolveLayout;
         ShaderModuleRef m_depthResolveModule;
+        ShaderModuleRef m_depthResolveFragmentModule;
         RenderPipelineRef m_depthResolvePipeline; // Depth32Float only (see EnsureDepthResolvePipeline)
 
         // The internal scaled-blit path (EnsureBlitPipeline): the shared params ring, its
@@ -234,7 +237,7 @@ namespace rhi::Wgpu {
         BindGroupLayoutRef m_blitBindLayout;
         std::array<SamplerRef, 2> m_blitSamplers; // linear [0], nearest [1]
         ShaderModuleRef m_blitModule;
-        ShaderModuleRef m_blitFragmentModule; // set only when the stages are built separately (Slang)
+        ShaderModuleRef m_blitFragmentModule; // slangc writes one module per stage
         std::array<RenderPipelineRef, 4> m_blitPipelines;
         uint32_t m_blitSlot = 0;
 

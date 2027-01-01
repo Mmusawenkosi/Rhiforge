@@ -3,7 +3,7 @@
 
 // D3D11: pure RHI -> D3D11 / DXGI conversion tables. Like D3D12Convert.hpp the numbers are the
 // STABLE ABI values of d3d11.h / dxgiformat.h, spelled out so the tables stay OS-independent
-// (D3D11ConvertTests runs them on every OS); D3D11Device.cpp static_asserts every constant
+// (D3D11Tests runs them on every OS); D3D11Device.cpp static_asserts every constant
 // against the real SDK headers, so a drift fails the Windows build instead of corrupting state.
 //
 // The colour regime is the as-is one shared with D3D12 / GL / WebGPU: sRGB spellings map onto

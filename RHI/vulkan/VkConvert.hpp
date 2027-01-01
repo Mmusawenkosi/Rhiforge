@@ -2,7 +2,7 @@
 #pragma once
 
 // RHI -> Vulkan translation tables (pure functions, no device). Unit-tested against the REAL Vulkan headers by
-// tests/VkConvertTests.cpp: a wrong row here is a silent rendering bug.
+// tests/VulkanTests.cpp: a wrong row here is a silent rendering bug.
 
 #include <vulkan/vulkan_raii.hpp>
 #include "RHI/Error.hpp"
@@ -51,7 +51,7 @@ namespace rhi::Vk {
     }
     constexpr bool HasStencilVk(vk::Format f) { return f == vk::Format::eD32SfloatS8Uint || f == vk::Format::eD24UnormS8Uint; }
 
-    // Phase 3: the HDR10 surface-format pick (pure, unit-tested in VulkanLogicTests). Requests an
+    // The HDR10 surface-format pick (pure, unit-tested in VulkanTests). Requests an
     // HDR10 (ST2084) presentation when the surface offers a suitable format (10-bit UNORM pack32 /
     // 16-bit float) and falls back to the classic SRGB pick otherwise - SwapchainDesc::colorSpace
     // = Hdr10 silently degrades when the display or driver has no HDR. INLINE: header-only, so

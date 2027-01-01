@@ -4,7 +4,7 @@
 #include <vulkan/vulkan_raii.hpp>
 
 // windows.h (pulled in on Windows by VK_USE_PLATFORM_WIN32_KHR for the direct-surface road,
-// RHI-V4) defines the min / max macros, which break std::min / std::max calls in this header's
+// native surface support) defines the min / max macros, which break std::min / std::max calls in this header's
 // consumers. Define NOMINMAX before the Vulkan include chain reaches windows.h (a harmless
 // no-op when the build already defined it).
 #if defined(VK_USE_PLATFORM_WIN32_KHR) && !defined(NOMINMAX)
@@ -12,7 +12,7 @@
 #endif
 
 // Xlib's platform headers (pulled in by VK_USE_PLATFORM_XLIB_KHR for the direct-surface road,
-// RHI-V4) define colliding macros: "#define Bool int" breaks vk::Bool32, "#define None 0L" and
+// native surface support) define colliding macros: "#define Bool int" breaks vk::Bool32, "#define None 0L" and
 // "#define Status int" break the RHI's own enum spellings elsewhere. The RHI never reads the
 // Xlib macro spellings (it passes the Display / Window handles through void*), so drop them
 // right after the Vulkan include block; every backend header below is then macro-clean.
@@ -50,7 +50,7 @@ namespace rhi::VK {
     // Standard = core Vulkan 1.3 features (dynamicRendering + synchronization2)
     // Legacy   = VK_KHR_dynamic_rendering + VK_KHR_synchronization2 extensions
     //            (for drivers that have the extensions but not full 1.3 promotion)
-    // Basic    = render-pass fallback (RHI-V3): traditional VkRenderPass + 1.0 barriers. Reachable
+    // Basic    = render-pass fallback: traditional VkRenderPass + 1.0 barriers. Reachable
     //            from any API level whose device lacks dynamic rendering in every spelling.
     enum class ProfileTier : uint8_t {
         None,
@@ -70,7 +70,7 @@ namespace rhi::VK {
         }
     }
 
-// Production-Readiness plan Phase 0 ("validation as errors"): the debug messenger counts
+// Validation as errors: the debug messenger counts
 // validation ERROR messages. Tests and CI call TakeVulkanValidationErrorCount() after exercising
 // the backend and fail on a non-zero count, so a validation regression is a red job, not a
 // quiet log line. Warnings keep logging (reported and trended, not failing).
@@ -80,7 +80,7 @@ uint32_t TakeVulkanValidationErrorCount();
     // helpers (buffers, images, one-shot command buffers) every GPU resource needs.
     // `window` may be null: the context then creates a SURFACELESS device (no swapchain, no
     // present queue) for tests and CI — real GPU work without a window system.
-    // `requestedApiVersion` (RHI-V1): the explicit Vulkan API request, packed VK-style
+    // `requestedApiVersion`: the explicit Vulkan API request, packed VK-style
     // (VkVersionPlan::PackVersion); 0 = the highest the headers and the loader agree on. The
     // context clamps it to the loader, prefers physical devices that satisfy it and builds the
     // device's feature chain at the achieved level (see GetVersionPlan()).
@@ -120,7 +120,7 @@ uint32_t TakeVulkanValidationErrorCount();
         [[nodiscard]] const vk::raii::Device& GetDevice() const { return m_device; }
         [[nodiscard]] const vk::raii::PhysicalDevice& GetPhysicalDevice() const { return m_physicalDevice; }
         [[nodiscard]] const vk::raii::Queue& GetGraphicsQueue() const { return m_graphicsQueue; }
-        // M0 MT recording: pools are externally synchronized in Vulkan, so every recording thread
+        // MT recording: pools are externally synchronized in Vulkan, so every recording thread
         // gets its OWN pool (created on first use under a mutex; the creating thread keeps the
         // eagerly-built one). The contract: a list is recorded on one thread, submitted on the
         // render thread after that thread's recording is done — so freeing its buffers back into
@@ -129,16 +129,16 @@ uint32_t TakeVulkanValidationErrorCount();
         [[nodiscard]] const vk::raii::CommandPool& GetCreatorPool() const { return m_commandPool; }
         vk::SampleCountFlagBits GetSampleCount() const { return m_msaaSamples; }
         uint32_t GetGraphicsQueueIndex() const { return m_graphicsQueueIndex; }
-        // R1 async compute: a family with COMPUTE and without GRAPHICS (a dedicated async-
+        // Async compute: a family with COMPUTE and without GRAPHICS (a dedicated async-
         // compute queue). ~0u = the device has none and SubmitToQueue serializes instead.
         [[nodiscard]] bool HasComputeQueue() const { return m_computeQueueIndex != ~0u; }
         [[nodiscard]] uint32_t GetComputeQueueIndex() const { return m_computeQueueIndex; }
         [[nodiscard]] const vk::raii::Queue& GetComputeQueue() const { return m_computeQueue; }
         [[nodiscard]] const vk::raii::CommandPool& GetComputePool() { return m_computePool; }
-        std::array<vk::DeviceQueueCreateInfo, 3> BuildQueueCreateInfosVk(); // graphics + compute + transfer (Phase 0)
+        std::array<vk::DeviceQueueCreateInfo, 3> BuildQueueCreateInfosVk(); // graphics + compute + transfer
         uint32_t ComputeQueueCount() const;
 
-        // ---- Phase 0: the dedicated transfer queue ------------------------------------------------
+        // The dedicated transfer queue
         // A family with TRANSFER and neither GRAPHICS nor COMPUTE (the pure-DMA family desktop
         // GPUs expose). ~0u = none exists: uploads share the graphics queue (the common case on
         // mobile). When it exists, device uploads go to it and the ownership-transfer barriers
@@ -148,7 +148,7 @@ uint32_t TakeVulkanValidationErrorCount();
         [[nodiscard]] const vk::raii::Queue& GetTransferQueue() const { return m_transferQueue; }
         [[nodiscard]] const vk::raii::CommandPool& GetTransferPool() const { return m_transferPool; }
 
-        // ---- Phase 0: timeline semaphore ------------------------------------------------------------
+        // Timeline semaphore
         // ONE timeline semaphore shared by every queue ("Add timeline semaphores and expose fence
         // and semaphore handles in the RHI, so cross-queue sync is explicit"). The host advances
         // the timeline every frame (ReleaseTimeline); frame submits signal the current value, and
@@ -162,7 +162,7 @@ uint32_t TakeVulkanValidationErrorCount();
         [[nodiscard]] bool HasTimelineSemaphore() const {
             return m_hasTimelineSemaphore && static_cast<VkSemaphore>(*m_timelineSemaphore) != VK_NULL_HANDLE;
         }
-        // Phase 2 / 3: what the FillCaps reader and the swapchain's HDR pick need to know.
+        // What the FillCaps reader and the swapchain's HDR pick need to know.
         [[nodiscard]] bool HasBindless() const { return m_hasBindless; }
         [[nodiscard]] bool HasDrawIndirectCount() const { return m_hasDrawIndirectCount; }
         [[nodiscard]] bool HasHostQueryReset() const { return m_hasHostQueryReset; }
@@ -200,20 +200,20 @@ uint32_t TakeVulkanValidationErrorCount();
         // the same tracked state emits legacy 1.0 barriers instead.
         [[nodiscard]] bool HasSynchronization2() const { return m_hasSynchronization2; }
 
-        // ---- RHI-V1..V4: the version matrix ---------------------------------------------------
+        // The version matrix
         [[nodiscard]] uint32_t RequestedApiVersion() const { return m_requestedApiVersion; }
         // The version actually in effect: min(requested, device) — Caps::apiVersion reports this.
         [[nodiscard]] uint32_t DeviceApiVersion() const { return m_versionPlan.effectiveVersion; }
         [[nodiscard]] const VersionPlan& GetVersionPlan() const { return m_versionPlan; }
         [[nodiscard]] bool HasMultiview() const { return m_hasMultiview; }
         [[nodiscard]] bool HasStorage16() const { return m_hasStorage16; }
-        // RHI-V2: buffer device address (core 1.2, VK_KHR_buffer_device_address below it).
+        // Buffer device address (core 1.2, VK_KHR_buffer_device_address below it).
         [[nodiscard]] bool HasBufferDeviceAddress() const { return m_hasBufferDeviceAddress; }
-        // RHI-V4: host image copy (1.4 core / VK_EXT_host_image_copy). Probed + enabled when present.
+        // Host image copy (1.4 core / VK_EXT_host_image_copy). Probed + enabled when present.
         [[nodiscard]] bool HasHostImageCopy() const { return m_hasHostImageCopy; }
         // Render-pass-tier MSAA depth resolve (VK_KHR_depth_stencil_resolve below core 1.2).
         [[nodiscard]] bool HasDepthStencilResolve() const { return m_hasDepthStencilResolve; }
-        // RHI-V3: extended dynamic state (dynamic stencil reference; core 1.3 or the EXT spelling).
+        // Extended dynamic state (dynamic stencil reference; core 1.3 or the EXT spelling).
         [[nodiscard]] bool HasExtendedDynamicState() const { return m_hasExtendedDynamicState; }
 
         // shaderDrawParameters was enabled at device creation (what indirect args' firstInstance needs).
@@ -223,7 +223,7 @@ uint32_t TakeVulkanValidationErrorCount();
         void CreateInstance();
         void SetupDebugMessenger();
         void CreateSurface();
-        // RHI-V4: direct vkCreateWin32/Xlib/Wayland/Android/MetalSurfaceKHR from NativeWindow's
+        // Direct vkCreateWin32/Xlib/Wayland/Android/MetalSurfaceKHR from NativeWindow's
         // handles (guarded per platform by the VK_USE_PLATFORM_* defines from CMake). Returns
         // VK_NULL_HANDLE when no platform path matches: the callback stays the escape hatch.
         VkSurfaceKHR TryCreateSurfaceFromNativeHandles();
@@ -234,21 +234,21 @@ uint32_t TakeVulkanValidationErrorCount();
 
         std::vector<const char*> GetRequiredInstanceExtensions() const;
         uint32_t FindGraphicsPresentQueue(const vk::raii::PhysicalDevice& device) const; // ~0u if none
-        // Phase 0: pure-DMA transfer family (TRANSFER only). ~0u if the device has none.
+        // pure-DMA transfer family (TRANSFER only). ~0u if the device has none.
         static uint32_t FindTransferOnlyQueue(const vk::PhysicalDevice& physicalDevice);
-        // Phase 0: the timeline semaphore (feature: timelineSemaphore, core 1.2). No-op when the
+        // The timeline semaphore (feature: timelineSemaphore, core 1.2). No-op when the
         // device creation path could not enable the feature; the frame path then keeps fences.
         // `granted` is passed explicitly from the caps query at each creation path — the flag
         // member is assigned AFTER device creation, so it can never gate the creation itself.
         void CreateTimelineSemaphore(bool granted);
 
-        // RHI-V1..V4: what the physical device offers, queried once (features flattened onto the
+        // What the physical device offers, queried once (features flattened onto the
         // core/KHR spellings; see VkVersionPlan::DeviceProbe). Single source of truth for
         // suitability AND creation.
         DeviceProbe QueryDeviceProbe(const vk::raii::PhysicalDevice& physicalDevice) const;
         bool IsDeviceSuitable(const vk::raii::PhysicalDevice& physicalDevice) const;
 
-        // RHI-V1: the version-driven creation path. Profile devices first (Modern tier), then
+        // The version-driven creation path. Profile devices first (Modern tier), then
         // this: ONE chain covering 1.0 -> 1.4, with the render-pass tier (Basic) as the fallback
         // when dynamic rendering is not available in any spelling.
         bool TryCreateDeviceWithProfiles();
@@ -273,7 +273,7 @@ uint32_t TakeVulkanValidationErrorCount();
         bool m_hasSurface = false;
         bool m_enable_validations = false;
 
-        // ---- RHI-V1..V4: the version request and its outcome -------------------------------------
+        // The version request and its outcome
         uint32_t m_requestedApiVersion = 0;   // the caller's request (0 = highest available), clamped to the loader at CreateInstance
         uint32_t m_loaderVersion = 0;         // vkEnumerateInstanceVersion: the loader's ceiling
         VersionPlan m_versionPlan;            // the decision the device was created with
@@ -286,7 +286,7 @@ uint32_t TakeVulkanValidationErrorCount();
         vk::raii::PhysicalDevice m_physicalDevice = nullptr;
         vk::raii::Device m_device = nullptr;
         vk::raii::CommandPool m_commandPool = nullptr;
-        // M0 MT recording: one pool per recording thread besides the creator's (see GetCommandPool).
+        // MT recording: one pool per recording thread besides the creator's (see GetCommandPool).
         std::thread::id m_creatorThread; // set when the eager pool is built
         std::mutex m_poolMutex;
         std::unordered_map<std::thread::id, std::unique_ptr<vk::raii::CommandPool>> m_threadPools;
@@ -300,7 +300,7 @@ uint32_t TakeVulkanValidationErrorCount();
         uint32_t m_computeQueueIndex = ~0u;
         vk::raii::Queue m_computeQueue = nullptr;
         vk::raii::CommandPool m_computePool = nullptr;
-        // Phase 0: the dedicated transfer family + its pool, and the shared timeline semaphore.
+        // The dedicated transfer family + its pool, and the shared timeline semaphore.
         uint32_t m_transferQueueIndex = ~0u;
         vk::raii::Queue m_transferQueue = nullptr;
         vk::raii::CommandPool m_transferPool = nullptr;
@@ -310,14 +310,14 @@ uint32_t TakeVulkanValidationErrorCount();
         bool m_portabilitySubset = false; // MoltenVK & friends require enabling this device extension
         bool m_hasShaderDrawParameters = false;
         bool m_hasTimelineSemaphore = false; // timelineSemaphore core 1.2 feature was enabled
-        // Phase 2 / 3 capability flags (filled at device creation; the FillCaps readers).
+        // Capability flags (filled at device creation; the FillCaps readers).
         bool m_hasBindless = false;
         bool m_hasDrawIndirectCount = false;
         bool m_hasHostQueryReset = false;
         bool m_hasPipelineStatistics = false; // pipelineStatisticsQuery enabled on the device
         bool m_hasMemoryBudget = false;  // VK_EXT_memory_budget on the device
         bool m_hasColorspaceExt = false; // VK_EXT_swapchain_colorspace on the instance (HDR10 output)
-        // RHI-V1..V4: the granted feature flags (from the VersionPlan the device was built with).
+        // The granted feature flags (from the VersionPlan the device was built with).
         bool m_hasSynchronization2 = false;
         bool m_hasMultiview = false;
         bool m_hasStorage16 = false;

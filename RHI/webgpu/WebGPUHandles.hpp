@@ -43,6 +43,6 @@ namespace rhi::WebGPU {
     using RenderPipelineRef = Ref<WGPURenderPipeline, wgpuRenderPipelineRelease>;
     using ComputePipelineRef = Ref<WGPUComputePipeline, wgpuComputePipelineRelease>;
     using ComputePassEncoderRef = Ref<WGPUComputePassEncoder, wgpuComputePassEncoderRelease>;
-    // M0: query sets (the timestamp-query feature).
+    // Query sets (the timestamp-query feature).
     using QuerySetRef = Ref<WGPUQuerySet, wgpuQuerySetRelease>;
 }

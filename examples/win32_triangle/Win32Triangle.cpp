@@ -79,7 +79,7 @@ namespace {
         return CreateSolidBrush(RGB(r, g, b));
     }
 
-    // ---- the raw Win32 window -----------------------------------------------------------------
+    // the raw Win32 window
     struct Win32Window {
         HWND hwnd = nullptr;
         HINSTANCE instance = nullptr;
@@ -147,7 +147,7 @@ namespace {
         return true;
     }
 
-    // ---- the WGL plumbing the OpenGL backend needs --------------------------------------------
+    // the WGL plumbing the OpenGL backend needs
     // A GL context belongs to the windowing library, and this example IS the windowing library.
     // The state lives across F2 switches: the pixel format is chosen once per window, the context
     // itself is rebuilt with every OpenGL session (and deleted when that session goes away).
@@ -235,7 +235,7 @@ namespace {
         return g_gl.opengl32 ? reinterpret_cast<void*>(GetProcAddress(g_gl.opengl32, name)) : nullptr;
     }
 
-    // ---- the rhi window description ------------------------------------------------------------
+    // the rhi window description
     rhi::SurfaceDesc DescribeSurface(const Win32Window& win) {
         rhi::SurfaceDesc surface;
         surface.native = {rhi::NativeHandles::Kind::Win32, win.hwnd, win.instance};
@@ -278,7 +278,7 @@ namespace {
         return true;
     }
 
-    // ---- device config --------------------------------------------------------------------------
+    // device config
     rhi::DeviceConfig DeviceSetup(bool vsync, bool validation) {
         rhi::DeviceConfig config;
         config.enableValidation = validation; // RHI checks + Vulkan layers + D3D12 / D3D11 debug layers
@@ -286,12 +286,12 @@ namespace {
         return config;
     }
 
-    // ---- the shaders of ONE renderer -------------------------------------------------------------
+    // the shaders of ONE renderer
     bool CreateShaders(rhi::IDevice& device, rhi::GraphicsAPI api, rhi::ShaderHandle& vs, rhi::ShaderHandle& fs) {
         return examples::CreateShaders(device, api, kTrianglePack, "win32_triangle", vs, fs);
     }
 
-    // ---- one renderer, whole: built and torn down on every switch --------------------------------
+    // one renderer, whole: built and torn down on every switch
     struct RenderSession {
         rhi::GraphicsAPI api = rhi::GraphicsAPI::None;
         std::unique_ptr<rhi::IDevice> device;
@@ -468,7 +468,7 @@ int main(int argc, char** argv) {
     std::printf("renderer: %s\n", rhi::ToString(session.api));
     SetTitle(win.hwnd, session.api);
 
-    // ---- the frame loop -------------------------------------------------------------------------
+    // the frame loop
     const std::array<float, 4> clear{0.06f, 0.08f, 0.11f, 1.0f};
     MSG message{};
     while (!win.closed) {

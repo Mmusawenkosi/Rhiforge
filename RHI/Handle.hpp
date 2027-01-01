@@ -43,7 +43,7 @@ namespace rhi {
     // bound into a render pass, and a graphics pipeline not into a compute pass — the validation
     // layer enforces that, which needs the kinds to be distinguishable.
     using ComputePipelineHandle = Handle<struct ComputePipelineTag>;
-    // M0: a query pool (GPU timestamps / pipeline statistics; see QueryPoolDesc).
+    // A query pool (GPU timestamps / pipeline statistics; see QueryPoolDesc).
     using QueryPoolHandle = Handle<struct QueryPoolTag>;
 }
 

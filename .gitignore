@@ -1,6 +1,7 @@
 /doc/
 build/
 build-*/
+resources/
 external/
 testbed-output/
 __pycache__

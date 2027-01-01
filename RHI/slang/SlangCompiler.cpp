@@ -22,7 +22,7 @@ namespace rhi::slangc {
             throw std::runtime_error(diagnostics ? static_cast<const char*>(diagnostics->getBufferPointer()) : what);
         }
 
-        // 'material.albedo' -> 'material_albedo', as rhi_shaderc.py names things.
+        // 'material.albedo' -> 'material_albedo'.
         std::string Name(const char* raw) {
             std::string out = raw ? raw : "";
             for (char& c : out)
@@ -46,17 +46,40 @@ namespace rhi::slangc {
                 r.binding = var->getBindingIndex();
                 r.set = static_cast<uint32_t>(var->getBindingSpace());
                 r.stages = stages;
+                if (type->getKind() == Kind::Array) {
+                    const size_t count = type->getElementCount();
+                    type = type->getElementTypeLayout();
+                    const bool sampled = type->getKind() == Kind::Resource && type->getResourceAccess() == SLANG_RESOURCE_ACCESS_READ
+                        && (type->getResourceShape() & SLANG_RESOURCE_BASE_SHAPE_MASK) != SLANG_STRUCTURED_BUFFER
+                        && (type->getResourceShape() & SLANG_RESOURCE_BASE_SHAPE_MASK) != SLANG_BYTE_ADDRESS_BUFFER;
+                    if (!sampled) throw std::runtime_error("'" + name + "': only arrays of sampled textures are supported");
+                    // Unsized (bindless) arrays report 0 or a huge sentinel, depending on the Slang version.
+                    const bool unsized = count == 0 || count > (size_t{1} << 30);
+                    if (!unsized && count > 1024) throw std::runtime_error("'" + name + "': fixed arrays are limited to 1024");
+                    r.count = unsized ? 0 : static_cast<uint32_t>(count);
+                }
                 if (type->getKind() == Kind::ConstantBuffer) r.kind = ShaderPack::Kind::Uniform;
                 else if (type->getKind() == Kind::SamplerState) r.kind = ShaderPack::Kind::Sampler;
                 else if (type->getKind() == Kind::Resource) {
                     const auto shape = type->getResourceShape();
                     const auto base = shape & SLANG_RESOURCE_BASE_SHAPE_MASK;
                     if (base == SLANG_STRUCTURED_BUFFER || base == SLANG_BYTE_ADDRESS_BUFFER) r.kind = ShaderPack::Kind::Storage;
-                    else if (type->getResourceAccess() != SLANG_RESOURCE_ACCESS_READ)
-                        throw std::runtime_error("'" + name + "': writable textures are not supported by the pack yet");
-                    else r.kind = (shape & SLANG_TEXTURE_SHADOW_FLAG) ? ShaderPack::Kind::Depth : ShaderPack::Kind::Texture;
+                    else if (type->getResourceAccess() != SLANG_RESOURCE_ACCESS_READ) {
+                        if (type->getResourceAccess() != SLANG_RESOURCE_ACCESS_WRITE || shape != SLANG_TEXTURE_2D)
+                            throw std::runtime_error("'" + name + "': storage textures must be write-only 2D (WTexture2D)");
+                        if (stages != ShaderStage::Compute) throw std::runtime_error("'" + name + "': storage textures are compute-only");
+                        r.kind = ShaderPack::Kind::StorageTexture; // format is filled in from the SPIR-V
+                    }
+                    else {
+                        r.kind = (shape & SLANG_TEXTURE_SHADOW_FLAG) ? ShaderPack::Kind::Depth : ShaderPack::Kind::Texture;
+                        const bool array = (shape & SLANG_TEXTURE_ARRAY_FLAG) != 0;
+                        if (base == SLANG_TEXTURE_2D) r.viewDimension = array ? TextureViewDimension::D2Array : TextureViewDimension::D2;
+                        else if (base == SLANG_TEXTURE_CUBE && !array) r.viewDimension = TextureViewDimension::Cube;
+                        else if (base == SLANG_TEXTURE_3D) r.viewDimension = TextureViewDimension::D3;
+                        else throw std::runtime_error("'" + name + "': 1D and cube-array textures are not supported");
+                    }
                 } else {
-                    throw std::runtime_error("'" + name + "': ParameterBlock, arrays and loose uniforms are not supported yet");
+                    throw std::runtime_error("'" + name + "': ParameterBlock and loose uniforms are not supported yet");
                 }
                 if (r.set >= 8) throw std::runtime_error("'" + name + "': set must be below 8");
                 for (const auto& other : pack.resources)
@@ -196,14 +219,26 @@ namespace rhi::slangc {
                     if (r.name != name) continue;
                     const bool same = var->getBindingIndex() == r.binding && var->getBindingSpace() == r.set;
                     const bool uav = var->getCategory() == slang::ParameterCategory::UnorderedAccess;
-                    const bool classOk = !d3d || r.kind != ShaderPack::Kind::Storage || uav == compute;
+                    const bool classOk = !d3d || (r.kind == ShaderPack::Kind::StorageTexture ? uav
+                                         : r.kind != ShaderPack::Kind::Storage || uav == compute);
                     if (!same || !classOk) {
                         const char letter = r.kind == ShaderPack::Kind::Uniform ? 'b' : r.kind == ShaderPack::Kind::Sampler ? 's'
-                                          : r.kind == ShaderPack::Kind::Storage && compute ? 'u' : 't';
+                                          : r.kind == ShaderPack::Kind::StorageTexture || (r.kind == ShaderPack::Kind::Storage && compute) ? 'u' : 't';
                         throw std::runtime_error("'" + name + "' needs " + (d3d ? std::string(": register(") + letter
                             + std::to_string(r.binding) + ", space" + std::to_string(r.set) + ")"
                             + (r.kind == ShaderPack::Kind::Storage ? (compute ? " and an RW buffer type" : " and a read-only buffer type") : "")
                             : "the same group/binding as SPIR-V"));
+                    }
+                }
+            }
+            if (d3d) {
+                for (const auto& array : pack.resources) {
+                    for (const auto& other : pack.resources) {
+                        const bool srv = other.kind == ShaderPack::Kind::Texture || other.kind == ShaderPack::Kind::Depth
+                                         || (other.kind == ShaderPack::Kind::Storage && !compute);
+                        if (array.count > 1 && srv && other.set == array.set && other.binding > array.binding
+                            && other.binding < array.binding + array.count)
+                            throw std::runtime_error("'" + other.name + "' overlaps the registers of array '" + array.name + "'");
                     }
                 }
             }
@@ -232,6 +267,7 @@ namespace rhi::slangc {
             if (!layout) throw std::runtime_error("no reflection from Slang");
             ShaderPack pack;
             Reflect(*layout, compute ? ShaderStage::Compute : ShaderStage::Vertex | ShaderStage::Fragment, pack);
+            ReadStorageFormats(spirv, pack);
             if (compute) {
                 SlangUInt size[3] = {};
                 layout->getEntryPointByIndex(0)->getComputeThreadGroupSize(3, size);
@@ -254,6 +290,8 @@ namespace rhi::slangc {
             };
             // D3D and WebGPU: row 0 of a render target is at the top (rhi.slang reads RHI_FLIP_V).
             attempt("hlsl", [&] {
+                if (std::ranges::any_of(pack.resources, [](const ShaderPack::Resource& r) { return r.count == 0; }))
+                    throw std::runtime_error("bindless arrays are Vulkan only");
                 if (pack.pushSize) throw std::runtime_error("push constants are not checked for D3D yet");
                 const Front d3d = Load(request, source, {SLANG_HLSL}, "RHI_FLIP_V");
                 Verify(d3d, 0, true, pack);
@@ -261,6 +299,8 @@ namespace rhi::slangc {
                     pack.blobs.push_back({"hlsl", stages[i].first, stages[i].second, EntryCode(d3d, static_cast<int>(i), 0)});
             });
             if (request.dxil) attempt("dxil", [&] {
+                if (std::ranges::any_of(pack.resources, [](const ShaderPack::Resource& r) { return r.count == 0; }))
+                    throw std::runtime_error("bindless arrays are Vulkan only");
                 if (pack.pushSize) throw std::runtime_error("push constants are not checked for D3D yet");
                 const Front d3d = Load(request, source, {SLANG_DXIL}, "RHI_FLIP_V");
                 Verify(d3d, 0, true, pack);
@@ -269,6 +309,8 @@ namespace rhi::slangc {
             });
             attempt("wgsl", [&] {
                 if (pack.pushSize) throw std::runtime_error("WGSL has no push constants");
+                if (std::ranges::any_of(pack.resources, [](const ShaderPack::Resource& r) { return r.count != 1; }))
+                    throw std::runtime_error("WebGPU has no texture binding arrays");
                 for (size_t i = 0; i < pack.vertexInputs.size(); ++i) // Slang may renumber gaps in its WGSL
                     if (std::none_of(pack.vertexInputs.begin(), pack.vertexInputs.end(),
                                      [i](const ShaderPack::VertexInput& v) { return v.location == i; }))
@@ -278,6 +320,10 @@ namespace rhi::slangc {
                 pack.blobs.push_back({"wgsl", all, entryNames, ModuleCode(web, 0)});
             });
             attempt("glsl", [&] {
+                if (std::ranges::any_of(pack.resources, [](const ShaderPack::Resource& r) {
+                        return r.count != 1 || r.kind == ShaderPack::Kind::StorageTexture;
+                    }))
+                    throw std::runtime_error("the OpenGL backend has no storage textures or texture arrays");
                 const Front gl = Load(request, source, {SLANG_SPIRV}, "TARGET_GL");
                 EmitGlsl(ModuleCode(gl, 0), stages, pack);
             });

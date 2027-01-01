@@ -8,7 +8,7 @@ namespace rhi::Vk {
         struct Scope { Stage stage; Access access; };
 
         // The work that last touched an image that is in this usage (what a barrier must wait for).
-        // Phase 0 additions: DepthRead / StorageRead / StorageWrite / VertexShaderRead /
+        // DepthRead / StorageRead / StorageWrite / VertexShaderRead /
         // ComputeShaderRead scope the source side of the new states.
         Scope SourceScope(Usage u) {
             switch (u) {
@@ -60,7 +60,7 @@ namespace rhi::Vk {
             case Usage::ShaderRead: return Layout::ShaderReadOnly;
             case Usage::ColorAttachment: return Layout::ColorAttachment;
             case Usage::DepthAttachment: return Layout::DepthStencilAttachment; // valid for pure depth AND depth/stencil formats
-            case Usage::DepthRead: return Layout::DepthStencilReadOnly;         // Phase 0: read-only depth
+            case Usage::DepthRead: return Layout::DepthStencilReadOnly;         // read-only depth
             case Usage::StorageRead: return Layout::General;                     // storage images live in GENERAL
             case Usage::StorageWrite: return Layout::General;
             case Usage::VertexShaderRead: return Layout::ShaderReadOnly;
@@ -139,7 +139,7 @@ namespace rhi::Vk {
         return out;
     }
 
-    // ---- Phase 0: buffer barriers ------------------------------------------------------------------------------
+    // Buffer barriers
     BufferScope ScopeOf(BufferState u) {
         switch (u) {
             case BufferState::HostWrite: return {Stage::Host, Access::MemoryWrite};
@@ -191,7 +191,7 @@ namespace rhi::Vk {
         return b;
     }
 
-    // ---- Phase 0: queue ownership transfers ----------------------------------------------------------------------
+    // Queue ownership transfers
     QueueFamilyPair FamiliesOf(QueueTransfer transfer, uint32_t graphicsFamily, uint32_t transferFamily) {
         QueueFamilyPair out; // {QueueFamilyIgnored, QueueFamilyIgnored} by construction (~0u)
         switch (transfer) {
@@ -206,7 +206,7 @@ namespace rhi::Vk {
 
     bool IsQueueTransfer(QueueTransfer t) { return t != QueueTransfer::None; }
 
-    // ---- Phase 0: the staging ring's fence-tracked retirement ----------------------------------------------------
+    // The staging ring's fence-tracked retirement
     uint64_t RetireStagingCursor(const std::vector<std::pair<uint64_t, uint64_t>>& inFlight,
                                  uint64_t completedFrame) {
         uint64_t highest = 0;

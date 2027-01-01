@@ -55,7 +55,7 @@ namespace rhi::Software {
             ColorTargetState state;
         };
 
-        // ---- raster state helpers ---------------------------------------------------------------------------
+        // raster state helpers
         inline bool Compare(CompareOp op, float a, float b) {
             switch (op) {
                 case CompareOp::Never: return false;
@@ -527,7 +527,7 @@ namespace rhi::Software {
             }
         }
 
-        // ---- job: targets, depth, scissor ----
+        // job: targets, depth, scissor
         DrawJob job;
         job.resources = &m_resources;
         // Without a colour target the shader still decides depth / stencil if it can discard or write depth.

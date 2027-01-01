@@ -23,7 +23,7 @@ namespace rhi {
     struct CmdDrawIndexed { uint32_t indexCount = 0, instanceCount = 1, firstIndex = 0; int32_t baseVertex = 0; uint32_t firstInstance = 0; };
     struct CmdDrawIndirect { BufferHandle argsBuffer; uint64_t offset = 0; };
     struct CmdDrawIndexedIndirect { BufferHandle argsBuffer; uint64_t offset = 0; };
-    // Phase 2: device-side count / dispatch args
+    // device-side count / dispatch args
     struct CmdDrawIndirectCount { BufferHandle argsBuffer; BufferHandle countBuffer; uint32_t maxDraws = 0; uint64_t argsOffset = 0, countOffset = 0; };
     struct CmdDrawIndexedIndirectCount { BufferHandle argsBuffer; BufferHandle countBuffer; uint32_t maxDraws = 0; uint64_t argsOffset = 0, countOffset = 0; };
     struct CmdBeginComputePass { std::string name; }; // the name is copied (like the render-pass names)

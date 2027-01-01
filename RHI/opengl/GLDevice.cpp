@@ -20,17 +20,14 @@ namespace rhi::Gl {
         // glad wants a C function pointer without user data, so the window being loaded for is passed through a
         // thread_local that is only set while that one load runs (and restored afterwards). Devices on different
         // threads, or a load nested inside another, therefore never see each other's window - there is no
-        // process-wide state. Desktop-only: the GLES / fake paths below do not use it.
-#if !defined(RHI_GLES) && !defined(RHI_GL_FAKE)
+        // process-wide state. Desktop-only: the GLES path below doesn't use it.
+#if !defined(RHI_GLES)
         thread_local NativeWindow* t_loaderWindow = nullptr;
         void* LoadProc(const char* name) { return t_loaderWindow ? t_loaderWindow->GetGLProcAddress(name) : nullptr; }
 #endif
 
         bool LoadGLFunctions(NativeWindow& window) {
-#if defined(RHI_GL_FAKE)
-            (void)window; // the fake GL is linked directly: nothing to load
-            return true;
-#elif defined(RHI_GLES)
+#if defined(RHI_GLES)
             (void)window; // Android / browser: the symbols come from the system library
             return true;
 #else
@@ -48,30 +45,9 @@ namespace rhi::Gl {
         }
 
         // The entry points above the 3.3 / ES 3.0 baseline, loaded through the same proc address
-        // source glad uses. Fake mode: the fake's functions are linked and wrapped directly.
+        // source glad uses.
         void LoadExtendedFunctions(NativeWindow& window, GlHooks& hooks) {
-#if defined(RHI_GL_FAKE)
-            (void)window;
-            hooks.drawArraysIndirect = [](GLenum mode, const void* p) { FakeGl::glDrawArraysIndirect(mode, p); };
-            hooks.drawElementsIndirect = [](GLenum mode, GLenum type, const void* p) { FakeGl::glDrawElementsIndirect(mode, type, p); };
-            hooks.dispatchCompute = [](GLuint x, GLuint y, GLuint z) { FakeGl::glDispatchCompute(x, y, z); };
-            hooks.dispatchComputeIndirect = [](GLintptr offset) { FakeGl::glDispatchComputeIndirect(offset); };
-            hooks.memoryBarrier = [](GLbitfield bits) { FakeGl::glMemoryBarrier(bits); };
-            hooks.getProgramResourceIndex = [](GLuint program, GLenum iface, const char* name) { return FakeGl::glGetProgramResourceIndex(program, iface, name); };
-            hooks.shaderStorageBlockBinding = [](GLuint program, GLuint idx, GLuint binding) { FakeGl::glShaderStorageBlockBinding(program, idx, binding); };
-            // KHR_debug fakes: the fake GL has no debug group machinery, but the calls are recorded
-            // as events, which is exactly what the fake tests assert on.
-            hooks.pushDebugGroup = [](GLenum, GLuint, GLsizei, const char*) {};
-            hooks.popDebugGroup = []() {};
-            hooks.objectLabel = [](GLenum, GLuint, GLsizei, const char*) {};
-            hooks.getGraphicsResetStatus = []() -> GLenum { return GL_NO_ERROR; };
-            // M0: the query fakes record the calls (the fake tests assert on them) and keep a
-            // fake counter per query object the results read back from.
-            hooks.genQueries = [](GLsizei n, GLuint* ids) { FakeGl::glGenQueries(n, ids); };
-            hooks.deleteQueries = [](GLsizei n, const GLuint* ids) { FakeGl::glDeleteQueries(n, ids); };
-            hooks.queryCounter = [](GLuint id, GLenum target) { FakeGl::glQueryCounter(id, target); };
-            hooks.getQueryObjectui64v = [](GLuint id, GLenum pname, GLuint64* params) { FakeGl::glGetQueryObjectui64v(id, pname, params); };
-#elif defined(RHI_GLES)
+#if defined(RHI_GLES)
             (void)window; (void)hooks; // ES 3.0 baseline: no indirect / compute entry points
 #else
             auto load = [&window](const char* name) -> void* { return window.GetGLProcAddress(name); };
@@ -82,14 +58,14 @@ namespace rhi::Gl {
             hooks.memoryBarrier = reinterpret_cast<Fn_MemoryBarrier>(load("glMemoryBarrier"));
             hooks.getProgramResourceIndex = reinterpret_cast<Fn_GetProgramResourceIndex>(load("glGetProgramResourceIndex"));
             hooks.shaderStorageBlockBinding = reinterpret_cast<Fn_ShaderStorageBlockBinding>(load("glShaderStorageBlockBinding"));
-            // Phase 6 / Phase 4: KHR_debug (GL 4.3 core or the extension) and robustness.
+            // KHR_debug (GL 4.3 core or the extension) and robustness.
             // Desktop glad loads every extension it was generated with; the GLAD_GL_KHR_debug
             // global says whether the driver has it.
             hooks.pushDebugGroup = reinterpret_cast<Fn_PushDebugGroup>(load("glPushDebugGroup"));
             hooks.popDebugGroup = reinterpret_cast<Fn_PopDebugGroup>(load("glPopDebugGroup"));
             hooks.objectLabel = reinterpret_cast<Fn_ObjectLabel>(load("glObjectLabel"));
             hooks.getGraphicsResetStatus = reinterpret_cast<Fn_GetGraphicsResetStatus>(load("glGetGraphicsResetStatus"));
-            // M0: query objects — GL 3.3 core, so every desktop driver has them; the caps still
+            // Query objects — GL 3.3 core, so every desktop driver has them; the caps still
             // follow the pointers (a loader that cannot find one keeps the feature off).
             hooks.genQueries = reinterpret_cast<Fn_GenQueries>(load("glGenQueries"));
             hooks.deleteQueries = reinterpret_cast<Fn_DeleteQueries>(load("glDeleteQueries"));
@@ -199,7 +175,7 @@ namespace rhi::Gl {
 
         void ParseGlSlots(const std::string& rawSource, std::vector<std::string>& blocks, std::vector<std::string>& samplers, std::vector<std::string>& storages) {
             const std::string source = StripGlslComments(rawSource);
-            // P0: a uniform declared in BOTH stages (the lit fragment reads the object slice's
+            // A uniform declared in BOTH stages (the lit fragment reads the object slice's
             // material half through the same ObjectData block the vertex declares - GLSL merges
             // same-named blocks) is ONE uniform with ONE slot. Dedupe by name, first occurrence
             // wins (the declaration ORDER across stages is what the slot mapping walks).
@@ -261,7 +237,7 @@ namespace rhi::Gl {
         return std::make_unique<GLDevice>(config, window);
     }
 
-    // -------------------------------------------------------------------------------------------- context
+    // context
     GLDevice::GLDevice(const DeviceConfig& config, NativeWindow& window) : m_window(window) {
         CreateContext(config.vsync);
         FillCaps();
@@ -270,7 +246,7 @@ namespace rhi::Gl {
         RHI_LOG_INFO("OpenGL RHI device: {} | {} | {}", info.vendor.empty() ? "?" : info.vendor, info.apiVersion.empty() ? "?" : info.apiVersion, info.deviceName);
     }
 
-    // Spelled out here so the fake / ES headers need not define them.
+    // Spelled out here so the ES headers need not define them.
     namespace {
         constexpr GLenum kProgramBinaryRetrievableHint = 0x8257;
         constexpr GLenum kProgramBinaryLength = 0x8741;
@@ -409,7 +385,7 @@ namespace rhi::Gl {
         m_caps.maxColorAttachments = std::min<uint32_t>(kMaxColorAttachments, std::max(1u, static_cast<uint32_t>(maxAttach)));
         m_caps.maxBindGroups = kMaxBindGroups; // GL binds UBO/SSBO slots per draw: the set model stays the portable floor
 
-        // M0 multisample: GL 3.2+ multisample textures (glTexImage2DMultisample) + the resolve blit
+        // Multisample: GL 3.2+ multisample textures (glTexImage2DMultisample) + the resolve blit
         // at EndRenderPass. GLES / WebGL2 has no multisample TEXTURES (renderbuffer multisampling
         // only), so the ES build reports only bit 0 and validation refuses up front.
         GLint maxSamples = 1;
@@ -420,13 +396,13 @@ namespace rhi::Gl {
         if (maxSamples >= 4) m_caps.msaaMask |= 4u;
         if (maxSamples >= 8) m_caps.msaaMask |= 8u;
 #endif
-        m_caps.depthResolve = true; // M0: the resolve blit covers depth (and stencil) too
+        m_caps.depthResolve = true; // The resolve blit covers depth (and stencil) too
         m_caps.copyRowPitchAlignment = 1;
         m_caps.instancing = true;
         m_caps.anisotropy = false; // the scene sampler does not use it; the report lists the extension
-        // R1: block-compression support comes from the extension list (S3TC/RGTC/BPTC -> the
+        // block-compression support comes from the extension list (S3TC/RGTC/BPTC -> the
         // BC family, ASTC LDR -> ASTC). Core profiles enumerate one by one; ES/WebGL2 and the
-        // fake fall back to the classic combined string.
+        // fall back to the classic combined string.
         {
             std::string exts;
             GLint numExt = 0;
@@ -445,7 +421,7 @@ namespace rhi::Gl {
                                           || has("GL_ARB_texture_compression_bptc");
             m_caps.textureCompressionASTC = has("texture_compression_astc_ldr");
         }
-        // M0: glQueryCounter(GL_TIMESTAMP) is 3.3 core; the caps follow the loaded pointers
+        // glQueryCounter(GL_TIMESTAMP) is 3.3 core; the caps follow the loaded pointers
         // (the ES 3.0 baseline loads none and reports no timestamps).
         m_caps.timestampQueries = m_glGenQueries && m_glQueryCounter && m_glGetQueryObjectui64v;
         m_caps.pipelineStatistics = false; // no GL equivalent (validation refuses such a pool)
@@ -464,21 +440,18 @@ namespace rhi::Gl {
         m_caps.indirectDraw = gl40 && m_glDrawArraysIndirect && m_glDrawElementsIndirect;
         m_caps.dispatchIndirect = m_caps.compute && m_glDispatchComputeIndirect;
         m_caps.indirectFirstInstance = gl46;
-        // Phase 3 task 2: readback is real now. MemoryType::Readback buffers are PBOs
+        // Task 2: readback is real now. MemoryType::Readback buffers are PBOs
         // (GL_PIXEL_PACK_BUFFER), CopyTextureToBuffer fills them through glGetTexImage, and
         // ReadBufferSync maps them. The fence-based completion lives in Submit: the pack PBO
         // is orphaned between reads, so the driver never blocks on a busy buffer (desktop GL;
         // GLES / WebGL2 get the same path — glMapBufferRange with FULL_ES3 in the browser).
         m_caps.readback = true;
+        m_caps.asyncReadback = true; // IDevice fallback: blocking, delivered at once
         m_caps.maxComputeWorkGroupCount = 65535;
         if (m_caps.compute) {
             GLint counts[3] = {65535, 65535, 65535};
-#ifdef RHI_GL_FAKE
-            RHI_GL_CALL(glGetIntegerv, GL_MAX_COMPUTE_WORK_GROUP_COUNT, counts);
-#else
             // GL_MAX_COMPUTE_WORK_GROUP_COUNT is an INDEXED limit (one query per dimension).
             for (GLuint axis = 0; axis < 3; ++axis) RHI_GL_CALL(glGetIntegeri_v, GL_MAX_COMPUTE_WORK_GROUP_COUNT, axis, &counts[axis]);
-#endif
             m_caps.maxComputeWorkGroupCount = std::max<GLint>(1, std::min<GLint>(std::min<GLint>(counts[0], counts[1]), counts[2]));
         }
     }
@@ -491,7 +464,7 @@ namespace rhi::Gl {
         return h; // GL has no device object to hand out: the context is current on the calling thread
     }
 
-    // R4: the GL texture object name rides out as `resource` (imgui_impl_opengl3 consumes
+    // The GL texture object name rides out as `resource` (imgui_impl_opengl3 consumes
     // the raw name as ImTextureID; GL has no separate view object).
     NativeTextureHandles GLDevice::GetTextureNative(TextureHandle texture) const {
         NativeTextureHandles out;
@@ -502,7 +475,7 @@ namespace rhi::Gl {
         return out;
     }
 
-    // -------------------------------------------------------------------------------------------- resources
+    // resources
     void GLDevice::BindBufferTemp(GLenum target, GLuint buffer) {
         RHI_GL_CALL(glBindBuffer, target, buffer);
     }
@@ -514,7 +487,7 @@ namespace rhi::Gl {
         rec.usage = d.usage;
         rec.memory = d.memory;
         if (d.memory == MemoryType::Readback) {
-            // Phase 3 task 2: the PBO readback path. A CopyDst readback buffer lives as a
+            // Task 2: the PBO readback path. A CopyDst readback buffer lives as a
             // GL_PIXEL_PACK_BUFFER (glGetTexImage / glReadPixels write into the bound pack
             // buffer), so it must NOT take the vertex-array target the other usages map to.
             if (!HasFlag(d.usage, BufferUsage::CopyDst)) {
@@ -540,9 +513,9 @@ namespace rhi::Gl {
 
     void GLDevice::UploadTextureLevel0(TextureRec& rec, std::span<const std::byte> data, uint32_t level, uint32_t width, uint32_t height) {
         m_spikes.NoteTextureUpload(data.size());
-        // M0 dimensions: the upload follows the texture's target. Cubes upload face-by-face
+        // Dimensions: the upload follows the texture's target. Cubes upload face-by-face
         // (data = 6+ consecutive face blocks); arrays and volumes take one glTexImage3D.
-        // R1: block-compressed formats go through glCompressedTexImage* with the block-based
+        // block-compressed formats go through glCompressedTexImage* with the block-based
         // byte counts (FormatRowPitch / FormatBytesForExtent), no GL_UNSIGNED_BYTE layout pair.
         const uint32_t slices = TextureSlices(rec.desc);
         const bool compressed = IsCompressedFormat(rec.desc.format);
@@ -609,7 +582,7 @@ namespace rhi::Gl {
         TextureRec rec;
         rec.desc = d;
         if (d.samples > 1) {
-            // M0 multisample: a GL_TEXTURE_2D_MULTISAMPLE image, no mip chain, no initial upload
+            // Multisample: a GL_TEXTURE_2D_MULTISAMPLE image, no mip chain, no initial upload
             // (multisample images cannot be read back or uploaded on GL).
 #if defined(RHI_GLES)
             RHI_LOG_ERROR("OpenGL RHI: multisampled textures are not available on GLES/WebGL2 ('{}')", d.name ? d.name : "");
@@ -630,8 +603,8 @@ namespace rhi::Gl {
             return m_textures.Allocate(std::move(rec));
 #endif
         }
-        // M0: the GL binding target follows the dimension; storage allocation covers every slice.
-        // R1: block-compressed formats allocate through glCompressedTexImage* (block-based sizes).
+        // The GL binding target follows the dimension; storage allocation covers every slice.
+        // block-compressed formats allocate through glCompressedTexImage* (block-based sizes).
         const GLenum target = ToGlTarget(d.dimension);
         const uint32_t slices = TextureSlices(d);
         const bool compressed = IsCompressedFormat(d.format);
@@ -872,7 +845,7 @@ namespace rhi::Gl {
         for (const SlotEntry& entry : outSlots) {
             if (entry.type == BindingType::UniformBuffer) {
                 // The layout may declare a binding the program doesn't statically use (the
-                // R4 cluster storage binding predates lit_clustered on a desktop GL 4.6
+                // Cluster storage binding predates lit_clustered on a desktop GL 4.6
                 // context whose lit.frag is still GLSL 330): SKIP it, don't abandon the
                 // remaining assignments.
                 if (uboIndex >= blocks.size()) continue;
@@ -897,7 +870,7 @@ namespace rhi::Gl {
             }
             // Sampler bindings carry no group entry (static): the sampler object is bound above.
         }
-        // M0 push constants: when the layout declares ranges, the program's TitanPush block (the
+        // Push constants: when the layout declares ranges, the program's TitanPush block (the
         // GLSL authoring convention, shaders/opengl/rhi/) binds at the reserved point. A missing
         // block is a warning — the pipeline still works, the values just go nowhere.
         if (!pl->desc.pushConstants.empty()) {
@@ -954,7 +927,7 @@ namespace rhi::Gl {
         if (vertexStage) { RHI_GL_CALL(glDeleteShader, vertexStage); }
         if (fragmentStage) { RHI_GL_CALL(glDeleteShader, fragmentStage); }
 
-        // ---- slot assignment: (set, binding) -> GL UBO binding point / SSBO point / texture unit ----
+        // slot assignment: (set, binding) -> GL UBO binding point / SSBO point / texture unit
         std::vector<std::string> sources;
         sources.push_back(vs->source);
         if (fs) sources.push_back(fs->source);
@@ -963,7 +936,7 @@ namespace rhi::Gl {
             return {};
         }
 
-        // ---- the pipeline's raster / depth / blend / vertex-layout block -------------------------
+        // the pipeline's raster / depth / blend / vertex-layout block
         rec.state.program = rec.program;
         rec.state.topology = ToGl(d.primitive.topology);
         rec.state.cullMode = ToGl(d.primitive.cull);
@@ -972,7 +945,7 @@ namespace rhi::Gl {
         rec.state.depthTest = hasDepth;
         rec.state.depthWrite = hasDepth && d.depthStencil.depthWrite;
         rec.state.depthFunc = ToGl(d.depthStencil.depthCompare);
-        // M0 stencil: front and back test state, one reference for both faces
+        // Stencil: front and back test state, one reference for both faces
         rec.state.stencilTest = hasDepth && d.depthStencil.stencilTest;
         rec.state.stencilFrontFunc = ToGl(d.depthStencil.stencilFront.compare);
         rec.state.stencilBackFunc = ToGl(d.depthStencil.stencilBack.compare);
@@ -1009,11 +982,11 @@ namespace rhi::Gl {
         rec.state.attribCount = attribCount;
         rec.state.stride = d.vertexBuffers.empty() ? 0 : d.vertexBuffers[0].stride;
         rec.vertexLayouts = d.vertexBuffers;
-        rec.hasPushBlock = !pl->desc.pushConstants.empty(); // M0: draws bind the emulated TitanPush ring
+        rec.hasPushBlock = !pl->desc.pushConstants.empty(); // Draws bind the emulated TitanPush ring
         return m_pipelines.Allocate(std::move(rec));
     }
 
-    // M0 push constants: the streaming uniform buffer the emulated TitanPush block reads. 128
+    // Push constants: the streaming uniform buffer the emulated TitanPush block reads. 128
     // slots of 256 bytes (32 KB), GL_STREAM_DRAW: SetPushConstants writes a slot at replay, the
     // draw binds it at the reserved kPushBindingGL point through the state cache.
     GLuint GLDevice::PushRing() {
@@ -1067,11 +1040,11 @@ namespace rhi::Gl {
             RHI_GL_CALL(glDeleteProgram, rec.program);
             return {};
         }
-        rec.hasPushBlock = !pl->desc.pushConstants.empty(); // M0: dispatches bind the ring like draws
+        rec.hasPushBlock = !pl->desc.pushConstants.empty(); // Dispatches bind the ring like draws
         return m_computePipelines.Allocate(std::move(rec));
     }
 
-    // -------------------------------------------------------------------------------------------- writes
+    // writes
     void GLDevice::WriteBuffer(BufferHandle h, uint64_t offset, std::span<const std::byte> data) {
         BufferRec* b = m_buffers.Get(h);
         if (!b) return; // the validation layer reports it
@@ -1086,6 +1059,43 @@ namespace rhi::Gl {
         if (data.size() != static_cast<size_t>(t->desc.width) * t->desc.height * FormatBytes(t->desc.format)) return;
         UploadTextureLevel0(*t, data, 0, t->desc.width, t->desc.height);
         if (t->desc.mipLevels > 1) RHI_GL_CALL(glGenerateMipmap, GL_TEXTURE_2D);
+    }
+
+    void GLDevice::WriteTextureMip(TextureHandle h, uint32_t mip, std::span<const std::byte> data) {
+        TextureRec* t = m_textures.Get(h);
+        if (!t || t->external) return;
+        const TextureDesc& d = t->desc;
+        if (d.dimension != TextureViewDimension::D2 || d.samples > 1) {
+            RHI_LOG_ERROR("OpenGL RHI: WriteTextureMip supports single-sampled 2D textures only ('{}')", d.name ? d.name : "");
+            return;
+        }
+        if (mip >= d.mipLevels) {
+            RHI_LOG_ERROR("OpenGL RHI: WriteTextureMip level {} of a {}-level texture", mip, d.mipLevels);
+            return;
+        }
+        const uint32_t width = std::max(1u, d.width >> mip);
+        const uint32_t height = std::max(1u, d.height >> mip);
+        const uint64_t expected = FormatBytesForExtent(d.format, width, height);
+        if (data.size() != expected) {
+            RHI_LOG_ERROR("OpenGL RHI: WriteTextureMip level {} needs {} bytes, got {}", mip, expected, data.size());
+            return;
+        }
+        m_spikes.NoteTextureUpload(data.size());
+        // Restore the active unit's binding afterwards: the state cache does not see this bind.
+        GLint previous = 0;
+        RHI_GL_CALL(glGetIntegerv, GL_TEXTURE_BINDING_2D, &previous);
+        RHI_GL_CALL(glBindTexture, GL_TEXTURE_2D, t->texture);
+        RHI_GL_CALL(glPixelStorei, GL_UNPACK_ALIGNMENT, 1);
+        if (IsCompressedFormat(d.format)) {
+            RHI_GL_CALL(glCompressedTexSubImage2D, GL_TEXTURE_2D, static_cast<GLint>(mip), 0, 0,
+                        static_cast<GLsizei>(width), static_cast<GLsizei>(height), ToGlInternal(d.format),
+                        static_cast<GLsizei>(data.size()), data.data());
+        } else {
+            RHI_GL_CALL(glTexSubImage2D, GL_TEXTURE_2D, static_cast<GLint>(mip), 0, 0,
+                        static_cast<GLsizei>(width), static_cast<GLsizei>(height),
+                        ToGlUploadLayout(d.format), ToGlUploadType(d.format), data.data());
+        }
+        RHI_GL_CALL(glBindTexture, GL_TEXTURE_2D, static_cast<GLuint>(previous));
     }
 
     std::vector<std::byte> GLDevice::ReadBufferSync(BufferHandle h, uint64_t offset, uint64_t size) {
@@ -1125,12 +1135,12 @@ namespace rhi::Gl {
             }
         });
         s.frameIndex = m_frameIndex;
-        // Phase 5: the state cache's skip counters, so the overlay can show them per frame.
+        // The state cache's skip counters, so the overlay can show them per frame.
         s.counters.stateChangesSkipped = m_state.SkipsThisFrame();
         return s;
     }
 
-    // Phase 4: the shutdown leak report (GL objects the caller never Destroy()ed).
+    // The shutdown leak report (GL objects the caller never Destroy()ed).
     std::vector<std::string> GLDevice::DescribeLiveResources() const {
         std::vector<std::string> out;
         m_buffers.ForEach([&](BufferHandle, const BufferRec& r) { out.push_back("buffer " + std::to_string(r.size) + " B"); });
@@ -1147,7 +1157,7 @@ namespace rhi::Gl {
         return out;
     }
 
-    // -------------------------------------------------------------------------------------------- frame
+    // frame
     std::unique_ptr<ICommandList> GLDevice::CreateCommandList() { return std::make_unique<GLCommandList>(*this); }
 
     std::unique_ptr<ISwapchain> GLDevice::CreateSwapchain(NativeWindow* window, const SwapchainDesc& desc) {
@@ -1158,8 +1168,8 @@ namespace rhi::Gl {
     void GLDevice::BeginFrame() {
         m_spikes.Begin();
         ++m_frameIndex;
-        m_state.BeginFrameCounters(); // Phase 5: per-frame skip counters
-        // Phase 4: poll for a driver reset once per frame (ARB_robustness / ES). GL_NO_ERROR means
+        m_state.BeginFrameCounters(); // per-frame skip counters
+        // Poll for a driver reset once per frame (ARB_robustness / ES). GL_NO_ERROR means
         // healthy; anything else means the context is gone — the same sticky-loss contract as the
         // other backends (frames skipped until the app rebuilds the renderer).
         if (m_glGetGraphicsResetStatus && !m_contextLost) {
@@ -1187,7 +1197,7 @@ namespace rhi::Gl {
         if (m_spikes.End(24.0, report)) RHI_LOG_WARN("OpenGL RHI: slow {}", report);
     }
 
-    // ---- M0: query pools (timestamps; GL has no pipeline statistics) -------------------------------
+    // Query pools (timestamps; GL has no pipeline statistics)
     QueryPoolHandle GLDevice::CreateQueryPool(const QueryPoolDesc& d) {
         if (d.kind == QueryKind::PipelineStatistics) {
             RHI_LOG_ERROR("OpenGL RHI: GL has no pipeline-statistics queries (caps.pipelineStatistics is false)");
@@ -1220,7 +1230,7 @@ namespace rhi::Gl {
 
     void GLDevice::WaitIdle() { RHI_GL_CALL(glFinish); }
 
-    // -------------------------------------------------------------------------------------------- caches
+    // caches
     GLuint GLDevice::VaoFor(PipelineHandle pipeline, const std::vector<BufferHandle>& vertex, BufferHandle index) {
         VaoKey key;
         key.pipeline = pipeline.value;
@@ -1276,7 +1286,7 @@ namespace rhi::Gl {
         for (TextureHandle c : colors) {
             const TextureRec* t = m_textures.Get(c);
             if (!t || !t->texture) continue; // the default framebuffer never appears here (see GLCommandList)
-            // M0: multisampled attachments bind through their own textarget
+            // Multisampled attachments bind through their own textarget
             const GLenum target = t->desc.samples > 1 ? GL_TEXTURE_2D_MULTISAMPLE : GL_TEXTURE_2D;
             RHI_GL_CALL(glFramebufferTexture2D, GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + attachment, target, t->texture, 0);
             ++attachment;
@@ -1298,7 +1308,7 @@ namespace rhi::Gl {
         return fbo;
     }
 
-    // -------------------------------------------------------------------------------------------- deletes
+    // deletes
     void GLDevice::DeleteNow(const BufferRec& r) { if (r.buffer) RHI_GL_CALL(glDeleteBuffers, 1, &r.buffer); }
     void GLDevice::DeleteNow(const TextureRec& r) { if (r.texture && !r.external) RHI_GL_CALL(glDeleteTextures, 1, &r.texture); }
     void GLDevice::DeleteNow(const SamplerRec& r) { if (r.sampler) RHI_GL_CALL(glDeleteSamplers, 1, &r.sampler); }

@@ -39,7 +39,7 @@ namespace rhi::Dx11 {
     constexpr uint32_t kMaxPushRanges = 8;       // one dynamic constant buffer each
     constexpr uint32_t kPushBufferBytes = 256;   // >= caps.maxPushConstantsSize (128), 16-aligned
 
-    // ---- the per-handle records of the device's pools ------------------------------------------
+    // the per-handle records of the device's pools
     struct BufferRec {
         ComPtr<ID3D11Buffer> buffer;
         uint64_t size = 0;                 // the RHI size
@@ -198,7 +198,7 @@ namespace rhi::Dx11 {
         uint32_t disjointIndex = 0;
         bool bracketOpen = false;
 
-        // ---- lookups (null for a stale / null handle) -----------------------------------------
+        // lookups (null for a stale / null handle)
         BufferRec* Buffer(BufferHandle h) { return h.IsValid() ? buffers.Get(h) : nullptr; }
         TextureRec* Texture(TextureHandle h) { return h.IsValid() ? textures.Get(h) : nullptr; }
         SamplerRec* Sampler(SamplerHandle h) { return h.IsValid() ? samplers.Get(h) : nullptr; }
@@ -210,7 +210,7 @@ namespace rhi::Dx11 {
         PipelineRec* ComputePipeline(ComputePipelineHandle h) { return h.IsValid() ? computePipelines.Get(h) : nullptr; }
         QueryPoolRec* QueryPool(QueryPoolHandle h) { return h.IsValid() ? queryPools.Get(h) : nullptr; }
 
-        // ---- helpers (D3D11Device.cpp); all assume ctxMutex is held where they use the context ----
+        // helpers (D3D11Device.cpp); all assume ctxMutex is held where they use the context
         void SetName(ID3D11DeviceChild* object, const char* name);
         void SetName(ID3D11Resource* object, const char* name);
         void DrainDebugMessages(uint32_t maxMessages = 24);

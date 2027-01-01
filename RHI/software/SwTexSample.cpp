@@ -47,7 +47,7 @@ namespace rhi::Software {
             return (v < 0.0f && static_cast<float>(i) != v) ? i - 1 : i;
         }
 
-        // ---- texel readers: (x, y) already inside the image -> linear colour ----
+        // texel readers: (x, y) already inside the image -> linear colour
         template <bool Srgb, bool Bgra>
         struct Rgba8Reader {
             const uint8_t* data;

@@ -7,10 +7,9 @@
 // the same GLES3 headers the OpenGL backend uses resolve every symbol; this backend only ever CALLS
 // the ES 2.0 subset plus the handful of extension entry points it gates on a probed extension
 // string (ANGLE_instanced_arrays / OES_vertex_array_object-style polyfills Emscripten installs
-// on the context). RHI_GL_FAKE (the WebGL1BackendTests build) routes everything to
-// the fake GL header (RHI_GL_FAKE_HEADER) exactly like the OpenGL backend's tests.
+// on the context).
 //
-// Everything above ES 2.0 that the RHI promises is EMULATED here, see docs/WEBGL1.md:
+// Everything above ES 2.0 that the RHI promises is EMULATED here:
 //   * uniform buffers   -> CPU shadow + per-member glUniform* (std140 offsets, change-diffed)
 //   * sampler objects   -> per-texture parameter shadow, applied lazily at bind
 //   * vertex arrays     -> none (attribute pointers are diffed per draw)

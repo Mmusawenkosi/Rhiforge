@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Phase 4: the D3D12 device's memory-budget query (the F1 / residency data through
+// The D3D12 device's memory-budget query (the F1 / residency data through
 // IDXGIAdapter3::QueryVideoMemoryInfo). Windows-only. GetGpuInfo itself lives in
 // D3D12Device.cpp (built at construction); this file carries the budget plumbing.
 

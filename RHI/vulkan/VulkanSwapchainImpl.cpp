@@ -17,7 +17,7 @@ namespace rhi::Vk {
     constexpr uint32_t kExtentPollFrames = 30;
 
     VulkanSwapchainImpl::VulkanSwapchainImpl(VulkanDevice& device, NativeWindow& window, const SwapchainDesc& desc) : m_dev(device), m_window(window) {
-        // Phase 3: the HDR10 request rides through - the pick degrades to Srgb when the surface
+        // The HDR10 request rides through - the pick degrades to Srgb when the surface
         // has no ST2084 format (the pure PickSwapchainColorFormat decides).
         m_swapchain = std::make_unique<rhi::VK::VulkanSwapchain>(desc.vsync, m_dev.Context(), desc.colorSpace == ColorSpace::Hdr10,
             desc.preferredFormat == Format::Undefined ? vk::Format::eUndefined : ToVk(desc.preferredFormat));
@@ -55,7 +55,7 @@ namespace rhi::Vk {
     void VulkanSwapchainImpl::UnregisterImages() {
         for (TextureHandle h : m_images) m_dev.UnregisterExternalTexture(h);
         m_images.clear();
-        // RHI-V3 (render-pass tier): the cached VkFramebuffers reference the image views being
+        // The cached VkFramebuffers reference the image views being
         // dropped here — clear them so a stale framebuffer can never be recorded again.
         m_dev.PurgeFramebuffers();
     }
@@ -78,7 +78,7 @@ namespace rhi::Vk {
 
     bool VulkanSwapchainImpl::Recreate() {
         if (m_window.GetPixelSize().IsZero()) return false; // minimized: nothing to build
-        // Phase 3: the resize waits the FRAME fences only - "swapchain resize without WaitIdle".
+        // The resize waits the FRAME fences only - "swapchain resize without WaitIdle".
         // The fences guarantee no frame still uses the old swapchain images (that is exactly the
         // retirement condition), while upload batches and deferred destroys keep their own
         // schedules: a window drag no longer stalls every other queue of the device.
@@ -140,7 +140,7 @@ namespace rhi::Vk {
 
     std::optional<BackBuffer> VulkanSwapchainImpl::Acquire() {
         if (!m_surfaceValid) return std::nullopt;
-        if (m_dev.IsDeviceLost()) return std::nullopt; // Phase 4: dead GPU — skip frames, never touch it
+        if (m_dev.IsDeviceLost()) return std::nullopt; // Dead GPU — skip frames, never touch it
         try {
             // Polling surface capabilities is a driver round-trip; once a second is plenty for a
             // resize (explicit Resize events still go through immediately). m_resize paths and an
@@ -193,7 +193,7 @@ namespace rhi::Vk {
         try {
             const vk::Result result = m_dev.Context().GetGraphicsQueue().presentKHR(presentInfo) /* same queue as the legacy renderer */;
             if (result == vk::Result::eErrorDeviceLost) {
-                // Phase 4: present sees device loss first on many drivers. The sticky device flag
+                // Present sees device loss first on many drivers. The sticky device flag
                 // stops Acquire / Submit; the app rebuilds the renderer.
                 m_dev.MarkDeviceLost("present");
                 return;

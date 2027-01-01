@@ -3,7 +3,7 @@
 
 #include <mutex>
 
-// Phase 4: the D3D12 backend's internal state, shared by the backend's .cpp files. Windows-only
+// The D3D12 backend's internal state, shared by the backend's .cpp files. Windows-only
 // compiled (the SDK types leak here by design); D3D12Convert.hpp stays OS-independent for the
 // unit tests, this header does not.
 
@@ -28,7 +28,7 @@ namespace rhi::Dx12 {
     class D3D12CommandList; // EnsureBlitPipeline compiles through a list's encoder
     using Microsoft::WRL::ComPtr;
 
-    // ---- the shared constants (the tracked resource states + heap sizes) ------------------------
+    // the shared constants (the tracked resource states + heap sizes)
     constexpr uint32_t kStateRenderTarget = D3D12_RESOURCE_STATE_RENDER_TARGET;
     constexpr uint32_t kStateDepthWrite = D3D12_RESOURCE_STATE_DEPTH_WRITE;
     constexpr uint32_t kStatePixelShaderResource = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;

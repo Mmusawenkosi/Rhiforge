@@ -32,7 +32,7 @@ namespace rhi {
             while (!m_items.empty() && m_items.front().dueFrame <= m_frame) RunFront();
         }
 
-        // ---- fence-driven mode (Vulkan) -----------------------------------------------------------
+        // fence-driven mode (Vulkan)
         // BeginFrame() above frees by a fixed frame count: correct only while the backend really keeps
         // exactly `delayFrames` frames in flight. A backend that has a fence per frame slot can do better:
         // AdvanceFrame() starts the frame WITHOUT freeing anything, and once the slot's fence has been

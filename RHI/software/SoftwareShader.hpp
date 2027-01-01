@@ -33,8 +33,8 @@
 
 namespace rhi::Software {
     inline constexpr uint32_t kMaxVaryings = 8;           // interpolants between the vertex and the fragment stage
-    inline constexpr uint32_t kMaxAttributeLocations = 16; // == rhi::kMaxVertexAttributes
-    inline constexpr uint32_t kMaxOutputs = 8;             // == rhi::kMaxColorAttachments
+    inline constexpr uint32_t kMaxAttributeLocations = 16; // rhi::kMaxVertexAttributes
+    inline constexpr uint32_t kMaxOutputs = 8;             // rhi::kMaxColorAttachments
 
     // One texture lookup. In a fragment program fill ddx / ddy (FragmentInput carries the varying derivatives) and the
     // mip level follows from them like on a GPU; a vertex or compute program sets explicitLod instead.
@@ -73,7 +73,7 @@ namespace rhi::Software {
         virtual const std::byte* PushConstants(uint32_t* size = nullptr) const = 0;
     };
 
-    // ---- vertex stage -------------------------------------------------------------------------------------
+    // vertex stage
     struct VertexInput {
         uint32_t vertexIndex = 0;    // the index value for indexed draws (baseVertex applied), else the running vertex number
         uint32_t instanceIndex = 0;  // firstInstance + instance
@@ -86,7 +86,7 @@ namespace rhi::Software {
         Vec4 varying[kMaxVaryings];    // interpolated (perspective-correct) into FragmentInput::varying
     };
 
-    // ---- fragment stage -----------------------------------------------------------------------------------
+    // fragment stage
     struct FragmentInput {
         Vec4 fragCoord;                // x, y = pixel centre in framebuffer pixels, z = depth, w = 1 / clip.w
         bool frontFacing = true;
@@ -101,7 +101,7 @@ namespace rhi::Software {
         bool discard = false;
     };
 
-    // ---- compute stage ------------------------------------------------------------------------------------
+    // compute stage
     // The program is called ONCE PER WORKGROUP and loops over its own local invocations (it knows its local size).
     struct ComputeInput {
         uint32_t groupId[3] = {0, 0, 0};

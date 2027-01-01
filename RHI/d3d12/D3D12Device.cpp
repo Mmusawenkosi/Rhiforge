@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Phase 4: the D3D12 RHI backend — the IDevice implementation. Windows-only: the whole file is
+// The D3D12 RHI backend — the IDevice implementation. Windows-only: the whole file is
 // behind _WIN32 (the factory never constructs it elsewhere; the CMake gating keeps it out of
 // non-Windows builds). See D3D12Device.hpp for the backend's scope notes.
 // HLSL generated from RHI/shaders/internal, one string per entry point.
@@ -82,7 +82,7 @@ namespace rhi::Dx12 {
         }
     }
 
-    // ---- construction ---------------------------------------------------------------------------
+    // construction
     namespace {
         // D3DCompile through the cache: the compile is the expensive half of pipeline creation.
         bool CompileCached(DeviceImpl& impl, const void* code, size_t size, const char* name, const char* entry,
@@ -139,11 +139,12 @@ namespace rhi::Dx12 {
         m_caps.anisotropy = true;
         m_caps.timestampQueries = true;
         m_caps.pipelineStatistics = false;
-        m_caps.asyncReadback = false;
+        m_caps.asyncReadback = true; // IDevice fallback: blocking, delivered at once
         m_caps.maxPushConstantsSize = 128;
         m_caps.indirectDraw = true;
         m_caps.indirectFirstInstance = true;
         m_caps.readback = true;
+        m_caps.textureCompressionBC = true; // mandatory on every D3D12 feature level
 
         // The debug layer follows DeviceConfig::enableValidation (TITAN_D3D12_DEBUG=1 also forces it on).
         // EnableDebugLayer() is process-wide and REMOVES any D3D12 device that already exists, so call it
@@ -371,7 +372,7 @@ namespace rhi::Dx12 {
             if (SUCCEEDED(factory5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tearing, sizeof(tearing))) && tearing)
                 m_impl->tearingAllowed = true;
         }
-        // ---- the F1 feature table: every D3D12 feature flag, supported or not -----------------------
+        // the F1 feature table: every D3D12 feature flag, supported or not
         // One CheckFeatureSupport query per OPTIONS struct; a query an old runtime rejects leaves its
         // rows "not supported". Tiers print numerically (the ramp is 0 = not supported) so no exotic
         // enum names are pinned. SDK-gated with D3D12_SDK_VERSION: OPTIONS6-9 need the 20348 SDK.
@@ -665,7 +666,7 @@ namespace rhi::Dx12 {
     bool D3D12Device::IsDeviceLost() const { return m_deviceLost; }
     void D3D12Device::InjectDeviceLossForTesting() { m_deviceLost = true; }
 
-    // ---- DeviceImpl helpers ---------------------------------------------------------------------
+    // DeviceImpl helpers
     namespace {
         // Copy `bytes` of `data` into the staging mapping at `at`: flat when no pitch pair is
         // given, otherwise row by row with the destination pitch D3D12 mandates (256-aligned
@@ -914,7 +915,7 @@ namespace rhi::Dx12 {
         return rec;
     }
 
-    // ---- resources ------------------------------------------------------------------------------
+    // resources
     BufferHandle D3D12Device::CreateBuffer(const BufferDesc& desc, std::span<const std::byte> initialData) {
         if (desc.size == 0) return {};
         const D3D12_HEAP_TYPE heapType = desc.memory == MemoryType::Upload ? D3D12_HEAP_TYPE_UPLOAD
@@ -1270,12 +1271,12 @@ namespace rhi::Dx12 {
         return handle;
     }
 
-    // ---- pipelines ------------------------------------------------------------------------------
+    // pipelines
     namespace {
         // One root signature builder for graphics AND compute. A compute-visible storage buffer is a UAV.
         bool BuildRootSignature(D3D12Device& self, DeviceImpl& impl, const PipelineLayoutRec& layout, bool compute, const char* name,
                                 ComPtr<ID3D12RootSignature>& rootSignatureOut, std::vector<RootParam>& paramMapOut) {
-        // ---- the root signature: two passes so no param holds a pointer into a growing vector ----
+        // the root signature: two passes so no param holds a pointer into a growing vector
         struct ParamPlan { RootParam param; D3D12_ROOT_PARAMETER desc; };
         std::vector<D3D12_DESCRIPTOR_RANGE> ranges;
         std::vector<D3D12_STATIC_SAMPLER_DESC> staticSamplers;
@@ -1617,7 +1618,7 @@ namespace rhi::Dx12 {
         return handle;
     }
 
-    // ---- destroys --------------------------------------------------------------------------------
+    // destroys
     namespace {
         // Moves a record's references into the retire queue and clears the record.
         void Retire(DeviceImpl& impl, void*& object, void* allocation = nullptr) {
@@ -1693,7 +1694,7 @@ namespace rhi::Dx12 {
         m_queryPools.Free(h);
     }
 
-    // ---- frame lifecycle --------------------------------------------------------------------------
+    // frame lifecycle
     void D3D12Device::BeginFrame() {
         ++m_frameIndex;
         m_impl->currentSlot = static_cast<uint32_t>(m_frameIndex % FramesInFlight());
@@ -1873,7 +1874,7 @@ namespace rhi::Dx12 {
         Execute(one);
     }
 
-    // ---- writes / readback ----------------------------------------------------------------------
+    // writes / readback
     void D3D12Device::WriteBuffer(BufferHandle buffer, uint64_t offset, std::span<const std::byte> data) {
         auto* rec = Buffer(buffer);
         if (!rec || !rec->alive || data.empty() || offset > rec->size || data.size() > rec->size - offset) return;
@@ -1992,7 +1993,7 @@ namespace rhi::Dx12 {
         return std::vector<std::byte>(begin, begin + size);
     }
 
-    // ---- misc ------------------------------------------------------------------------------------
+    // misc
     DeviceStats D3D12Device::GetStats() const {
         DeviceStats stats;
         stats.frameIndex = m_frameIndex;

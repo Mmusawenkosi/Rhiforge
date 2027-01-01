@@ -26,7 +26,7 @@ namespace rhi::Wgpu {
     constexpr StencilOpNative kStencilIncrementWrap    = WGPUStencilOperation_IncrementWrap;
     constexpr StencilOpNative kStencilDecrementWrap    = WGPUStencilOperation_DecrementWrap;
     constexpr WGPUTextureFormat kFormatR11G11B10Ufloat = WGPUTextureFormat_RG11B10Ufloat;
-    // R1 compressed formats. webgpu.h (wgpu-native v29 and Dawn) spells them
+    // Compressed formats. webgpu.h (wgpu-native v29 and Dawn) spells them
     // WGPUTextureFormat_BC1RGBAUnorm / BC3RGBAUnorm / BC5RGUnorm / BC7RGBAUnorm /
     // ASTC4x4Unorm (the RGB(A) parts are uppercase, and ASTC has no Rgba infix) —
     // aliased here once so the converter never spells the C names inline (the same
@@ -48,7 +48,7 @@ namespace rhi::Wgpu {
     WGPUCullMode ToWgpu(CullMode c);
     WGPUFrontFace ToWgpu(FrontFace f);
     WGPUCompareFunction ToWgpu(CompareOp op);
-    StencilOpNative ToWgpu(StencilOp op);          // M0 stencil: Keep/Zero/Replace/... (flavor-aliased above)
+    StencilOpNative ToWgpu(StencilOp op);          // Stencil: Keep/Zero/Replace/... (flavor-aliased above)
     WGPUStencilFaceState ToWgpu(const StencilFaceState& face);
     WGPUBlendFactor ToWgpu(BlendFactor f);
     WGPUBlendOperation ToWgpu(BlendOp op);
@@ -62,7 +62,7 @@ namespace rhi::Wgpu {
     WGPUColorWriteMask ToWgpu(ColorWriteMask m);
     WGPUBufferUsage ToWgpu(BufferUsage u);
     WGPUTextureUsage ToWgpu(TextureUsage u);
-    WGPUTextureViewDimension ToWgpu(TextureViewDimension d); // M0: cube / array / 3D views
+    WGPUTextureViewDimension ToWgpu(TextureViewDimension d); // Cube / array / 3D views
 
     // Textures made of 8-bit RGBA texels: the family the backend builds a CPU mip chain for (see WgpuDevice).
     constexpr bool IsRgba8(Format f) {

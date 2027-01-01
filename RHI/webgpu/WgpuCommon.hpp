@@ -2,8 +2,7 @@
 #pragma once
 
 // RHI WebGPU backend: shared includes. Built for the browser (emdawnwebgpu), Windows (Dawn / wgpu-native)
-// and Android (Dawn). Every WebGPU call in this backend that the
-// legacy renderer does not already make is listed in docs/RHI_ARCHITECTURE.md (section 13, Phase 4).
+// and Android (Dawn).
 
 #include <string>
 
@@ -31,7 +30,7 @@ namespace rhi::Wgpu {
     using RenderPipelineRef = rhi::WebGPU::RenderPipelineRef;
     using ComputePipelineRef = rhi::WebGPU::ComputePipelineRef;
     using ComputePassEncoderRef = rhi::WebGPU::ComputePassEncoderRef;
-    using QuerySetRef = rhi::WebGPU::QuerySetRef; // M0: the timestamp query sets
+    using QuerySetRef = rhi::WebGPU::QuerySetRef; // The timestamp query sets
 
     inline WGPUStringView View(const char* text) { return WGPUStringView{text, WGPU_STRLEN}; }
     inline WGPUStringView View(const std::string& text) { return WGPUStringView{text.data(), text.size()}; }

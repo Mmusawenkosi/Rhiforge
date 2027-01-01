@@ -18,15 +18,15 @@ namespace rhi {
 
         uint32_t minUniformOffsetAlignment = 256; // dynamic UBO offsets must be a multiple of this
         uint32_t maxTexture2D = 8192;
-        // Phase 0: colour attachments raised to the 8-attachment MRT ceiling (the portable
+        // Colour attachments raised to the 8-attachment MRT ceiling (the portable
         // guarantee; Vulkan clamps to the device's real limit in FillCaps).
         uint32_t maxColorAttachments = 8;
-        // Phase 0: the device's bound-descriptor-set limit (Vulkan: maxBoundDescriptorSets,
+        // The device's bound-descriptor-set limit (Vulkan: maxBoundDescriptorSets,
         // min(8, device); WebGPU/GL: 4). Bind-group SETS beyond the portable floor of 4 are
         // available when this says so; layouts validate against min(kMaxBindGroups, this).
         uint32_t maxBindGroups = 4;
         uint32_t msaaMask = 1;       // bit n set <=> n samples supported (1, 2, 4, 8)
-        // M0: can a multisampled DEPTH attachment resolve into a single-sample depth texture
+        // Can a multisampled DEPTH attachment resolve into a single-sample depth texture
         // (DepthAttachment::resolveTarget)? Vulkan: subpass depth-stencil resolve. GL: blit.
         // WebGPU: not in the core spec (false). Null: records the request, no hardware (false).
         bool depthResolve = false;
@@ -43,22 +43,22 @@ namespace rhi {
         bool storageTextures = false; // BindingType::StorageTexture: D3D12, WebGPU (Vulkan / GL: not yet)
         bool instancing = true;
         bool anisotropy = true;
-        // M0: GPU timestamps (WriteTimestamp + CreateQueryPool). Vulkan: core. GL: glQueryCounter
+        // GPU timestamps (WriteTimestamp + CreateQueryPool). Vulkan: core. GL: glQueryCounter
         // (GL_TIMESTAMP, 3.3 core). WebGPU: the timestamp-query feature. Null: the CPU clock.
         bool timestampQueries = false;
-        // M0: pipeline-statistics query pools (BeginQuery/EndQuery: the draws / clip primitives /
+        // pipeline-statistics query pools (BeginQuery/EndQuery: the draws / clip primitives /
         // invocations counters). Vulkan only — GL and WebGPU have no equivalent, so those backends
         // refuse the pool's creation (caps says so before any descriptor is filled).
         bool pipelineStatistics = false;
-        // M0: IDevice::ReadBufferAsync (the callback-based GPU -> CPU road). WebGPU only today:
-        // mapAsync + Pump. The blocking caps.readback stays false there.
+        // IDevice::ReadBufferAsync delivers the bytes through a callback. Only WebGPU is truly
+        // asynchronous; other backends block and call back before returning.
         bool asyncReadback = false;
-        // M0: the largest push-constants block a pipeline layout may declare (the portable
+        // The largest push-constants block a pipeline layout may declare (the portable
         // guarantee is Vulkan's minimum: 128 bytes = 8 vec4s; GL / WebGPU / Null emulate the same
         // budget so one layout works on every backend).
         uint32_t maxPushConstantsSize = 128;
 
-        // ---- GPU-driven / indirect (Phase 9) ----------------------------------------------------
+        // GPU-driven / indirect
         // DrawIndirect / DrawIndexedIndirect. Vulkan: core. WebGPU: core (the args' firstInstance
         // field additionally needs the indirect-first-instance device feature, see below).
         // OpenGL: 4.0+ (desktop; the entry points are loaded dynamically, so a driver without
@@ -75,7 +75,7 @@ namespace rhi {
         // WebGPU default 65535).
         uint32_t maxComputeWorkGroupCount = 65535;
 
-        // ---- R1: compressed textures + the async compute queue -------------------------------------
+        // Compressed textures + the async compute queue
         // BC1/3/5/7 creation + sampling (Vulkan: the textureCompressionBC feature; GL: S3TC /
         // RGTC / BPTC extensions; WebGPU: the texture-compression-bc adapter feature). False on
         // backends without it - validation refuses the formats instead of failing later, and the
@@ -89,16 +89,16 @@ namespace rhi {
         // Vulkan finds one where present. GL / WebGPU / Null report false and the frame list
         // stays the single ordered queue - Submit(list, QueueType::AsyncCompute) serializes there.
         bool asyncCompute = false;
-        // Phase 1: cross-queue sync through a TIMELINE semaphore (Vulkan 1.2+ core / the
+        // cross-queue sync through a TIMELINE semaphore (Vulkan 1.2+ core / the
         // timelineSemaphore feature). Without it the async-compute path falls back to binary
-        // semaphores (R1 behaviour). The host join (WaitTimeline) needs it too.
+        // semaphores (behaviour). The host join (WaitTimeline) needs it too.
         bool timelineSemaphore = false;
-        // Phase 1: VK_EXT_graphics_pipeline_library is available on the device (probed at
+        // VK_EXT_graphics_pipeline_library is available on the device (probed at
         // FillCaps). The async compile worker is the first-use hitch fix today; the fast-link
         // (compile vertex-input/pre-raster + fragment fragments separately) can key off this.
         bool pipelineLibraries = false;
 
-        // ---- RHI-V1..V4: the Vulkan version matrix (section 4.1 of the standalone plan) ------
+        // The Vulkan version matrix (section 4.1 of the standalone plan)
         // The API version the device was created with, packed VK-style (1.3.0 -> 0x00403000).
         // min(requested, device): the request is explicit (DeviceConfig::requestedApiVersion),
         // the achieved version is reported here; features below follow what the achieved
@@ -115,7 +115,7 @@ namespace rhi {
         // Vulkan 1.2 core feature, VK_KHR_buffer_device_address below it.
         bool bufferDeviceAddress = false;
         // The pass pipeline: dynamic rendering (vkCmdBeginRendering) is the primary path; when
-        // false the backend drives traditional VkRenderPass + VkFramebuffer (RHI-V3 fallback
+        // false the backend drives traditional VkRenderPass + VkFramebuffer (fallback
         // for 1.0/1.1 devices without the KHR extensions either).
         bool dynamicRendering = true;
         // Synchronization2 barriers (vkCmdPipelineBarrier2). When false the backend emits the
@@ -125,7 +125,7 @@ namespace rhi {
         // only until a consumer pass needs it.
         bool hostImageCopy = false;
 
-        // ---- Phase 2: GPU-driven features -----------------------------------------------------
+        // GPU-driven features
         // Bindless: descriptor indexing with update-after-bind, partially-bound and
         // variable-count arrays (Vulkan: the descriptorIndexing feature group plus the four
         // features the global tables need). GL and WebGPU report false — the renderer falls
@@ -148,7 +148,7 @@ namespace rhi {
         bool rayTracing = false;
         bool meshShaders = false;
 
-        // ---- Phase 3: memory and streaming ----------------------------------------------------
+        // Memory and streaming
         // VK_EXT_memory_budget present and the allocator tracks it: GetMemoryBudget() reports
         // real VRAM used / budget; the residency manager keys off this.
         bool memoryBudget = false;

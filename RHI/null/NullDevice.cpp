@@ -18,7 +18,7 @@ namespace rhi::Null {
             std::chrono::steady_clock::now() - start).count());
     }
 
-    // ---- command list: records into a CommandStream ------------------------------------------
+    // command list: records into a CommandStream
     class NullCommandList final : public ICommandList {
         public:
         // The desc's `name` points at caller-owned storage (the render graph's per-frame strings):
@@ -45,7 +45,7 @@ namespace rhi::Null {
             m_cmds.emplace_back(CmdDrawIndexed{ic, inst, fi, bv, fInst});
         }
         void DrawIndirect(BufferHandle args, uint64_t offset) override { m_cmds.emplace_back(CmdDrawIndirect{args, offset}); }
-        // Phase 2: device-side count / dispatch args
+        // device-side count / dispatch args
         void DrawIndirectCount(BufferHandle args, BufferHandle count, uint32_t maxDraws, uint64_t argsOffset, uint64_t countOffset) override {
             m_cmds.emplace_back(CmdDrawIndirectCount{args, count, maxDraws, argsOffset, countOffset});
         }
@@ -102,7 +102,7 @@ namespace rhi::Null {
         bool m_inCompute = false;
     };
 
-    // ---- device ------------------------------------------------------------------------------
+    // device
     NullDevice::NullDevice(const DeviceConfig& config, uint32_t framesInFlight)
         : m_config(config), m_framesInFlight(framesInFlight), m_deferred(framesInFlight) {
         m_caps.api = GraphicsAPI::None;
@@ -184,7 +184,7 @@ namespace rhi::Null {
         return out;
     }
 
-    // ---- M0: the simulated query pools -------------------------------------------------------------
+    // The simulated query pools
     QueryPoolHandle NullDevice::CreateQueryPool(const QueryPoolDesc& d) {
         if (d.capacity == 0) return {}; // validation reports why; the raw device just refuses
         QueryPoolRecord r;
@@ -276,7 +276,7 @@ namespace rhi::Null {
         return s;
     }
 
-    // ---- Phase 4: loss + leak report -----------------------------------------------------------------
+    // Loss + leak report
     void NullDevice::InjectDeviceLossForTesting() {
         // No log line: titan_rhi stays spdlog-free (Validation reports through its handler;
         // tests assert on IsDeviceLost() / frames-skipped directly).
@@ -299,7 +299,7 @@ namespace rhi::Null {
         return out;
     }
 
-    // ---- Phase 6: readable traces of the last submitted streams --------------------------------------
+    // Readable traces of the last submitted streams
     namespace {
         // One command -> one line, stable grammar: "Draw 36 x1", "SetBindGroup 0", "BeginRenderPass 'name'".
         // The frame-dump hook (F12 / --dump-frames) writes exactly these lines, and the replay test
@@ -455,7 +455,7 @@ namespace rhi::Null {
 
     void NullDevice::WaitIdle() { m_deferred.Flush(); }
 
-    // ---- swapchain ---------------------------------------------------------------------------
+    // swapchain
     NullSwapchain::NullSwapchain(IDevice& device, const SwapchainDesc& desc)
         : m_device(device),
           m_format(desc.preferredFormat == Format::Undefined ? Format::BGRA8Unorm : desc.preferredFormat),
